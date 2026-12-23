@@ -27,6 +27,9 @@ public:
     void drawButtonBackground (juce::Graphics&, juce::Button&, const juce::Colour&, bool over, bool down) override;
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
     juce::Font getLabelFont (juce::Label&) override;
+    int getSliderThumbRadius (juce::Slider&) override { return 7; }          // longer tracks
+    void drawComboBox (juce::Graphics&, int w, int h, bool down, int, int, int, int, juce::ComboBox&) override;
+    void positionComboBoxText (juce::ComboBox&, juce::Label&) override;      // small arrow, more room for the text
 };
 
 // Reduction display with draggable band-weight nodes
@@ -150,7 +153,7 @@ private:
     void paintAiCheck (juce::Graphics&);
 };
 
-// global band-filter character (shared by Motion + Shaper)
+// global band-filter character (Motion + Shaper), shown once: in QUALITY
 class FilterControls : public juce::Component, private juce::Timer
 {
 public:
@@ -189,54 +192,10 @@ private:
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> bandOnAtt;
     std::array<K, 3> xover;
     K rate;
-    FilterControls filter;
     bool sectionOn = true;
     std::array<int, 4> lastOn { -1, -1, -1, -1 };
     std::array<juce::Rectangle<int>, 4> colArea, meterArea;
     std::array<std::array<float, 2>, 4> shownDrift {};
-};
-
-// tri-band shaper / clipper view
-class ShaperPanel : public juce::Component, private juce::Timer
-{
-public:
-    explicit ShaperPanel (ClarityAudioProcessor&);
-    void visibilityChanged() override { if (isVisible()) startTimerHz (15); else stopTimer(); }
-    void setSectionEnabled (bool on);
-    void paint (juce::Graphics&) override;
-    void resized() override;
-
-private:
-    void timerCallback() override;
-    void refreshStates();
-    using SA = juce::AudioProcessorValueTreeState::SliderAttachment;
-    using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-    struct K { juce::Slider s; juce::Label l; std::unique_ptr<SA> a; };
-    void setupK (K&, const juce::String& id, const juce::String& name, bool rotary);
-    void setupBox (juce::ComboBox&, const juce::String& id, std::unique_ptr<CA>&);
-
-    ClarityAudioProcessor& proc;
-    struct Band
-    {
-        juce::TextButton on { "ON" };
-        std::array<juce::TextButton, 3> harm { juce::TextButton { "ODD" }, juce::TextButton { "EVEN" }, juce::TextButton { "BOTH" } };
-        std::unique_ptr<BA> onAtt;
-        juce::ComboBox curve; std::unique_ptr<CA> curveAtt;
-        K drive, ceil, mix, h2, h3, out, asymAmt;
-        juce::Rectangle<int> area, curveArea;
-    };
-    std::array<Band, 3> bands;
-    std::array<K, 2> xover;
-    FilterControls filter;
-    juce::TextButton clipOn { "OUT CLIP" }, suggestBtn { "USE" };
-    std::unique_ptr<BA> clipOnAtt;
-    juce::ComboBox clipMode; std::unique_ptr<CA> clipModeAtt;
-    K clipCeil, clipLook;
-    juce::Label suggestL;
-    juce::Rectangle<int> clipArea;
-    bool sectionOn = true;
-    std::array<int, 8> last {};
 };
 
 // DE-CLICK section of the right panel (AI syllable snaps; 1.5.2: moved from under the CLEAN graph). 1.5: the transient shaper moved into the MATRIX (per band).
@@ -255,22 +214,23 @@ private:
     struct K { juce::Slider s; juce::Label l; std::unique_ptr<SA> a; };
     void setupK (K&, const char* id, const juce::String& name, const juce::String& tip);
     ClarityAudioProcessor& proc;
-    juce::TextButton dcOn { "ON" };
+    juce::TextButton dcOn { "DE-CLICK" };
     std::unique_ptr<BA> dcOnAtt;
     K dcAmount, dcSens;
-    juce::Rectangle<int> dcArea;
     int shownClicks = -1, lastOn = -1;
+public:
+    std::function<void()> onFold;                       // on/off changed: the owner lays the panel out again
+    int wantedHeight() const { return lastOn == 1 ? 72 : 26; }
 };
 
-// 1.5: MATRIX view of the SHAPER hub - one column per band (after Panomatrix):
-// STEREO (mid/side) + HITS/TAILS (transient/sustain) weighting of the band delta, DYNAMICS (mmCompressor core, down/up/dual),
-// HARMONICS odd/even/both + SATURATION drive, band OUTPUT.
-class MatrixPanel : public juce::Component, private juce::Timer
+// SHAPER page (one page). One column per band: where it acts (STEREO, HITS/TAILS),
+// PUNCH / TAIL, DYNAMICS, SATURATION, OUTPUT; the output clipper runs along the bottom. A block that is off is folded.
+class ShaperPanel : public juce::Component, private juce::Timer
 {
 public:
-    explicit MatrixPanel (ClarityAudioProcessor&);
-    void visibilityChanged() override { if (isVisible()) startTimerHz (20); else stopTimer(); }
-    void setSectionEnabled (bool on) { if (on != sectionOn) { sectionOn = on; last.fill (-1); refreshStates(); } }
+    explicit ShaperPanel (ClarityAudioProcessor&);
+    void visibilityChanged() override { if (isVisible()) startTimerHz (20); else { stopTimer(); popup.setVisible (false); } }
+    void setSectionEnabled (bool on) { if (on != sectionOn) { sectionOn = on; refreshStates(); } }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -281,40 +241,47 @@ private:
     using BA = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using CA = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
     struct K { juce::Slider s; juce::Label l; std::unique_ptr<SA> a; };
-    void setupK (K&, const juce::String& id, const juce::String& name, int style, const juce::String& tip);
+    void setupK (K&, const juce::String& id, const juce::String& name, const juce::String& tip);
     void setChoice (const juce::String& id, int index);
+    int choice (int band, const char* what) const;
+
+    // Rarely used settings: band split (clicked on a band's range) or the saturation details of one band ("...")
+    struct Popup : public juce::Component
+    {
+        explicit Popup (ClarityAudioProcessor& p) : proc (p) {}
+        void open (int saturationBand, juce::Point<int> anchor);   // -1 = band split
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent& e) override { if (! box.contains (e.getPosition())) setVisible (false); }
+        ClarityAudioProcessor& proc;
+        int band = -1;
+        std::array<K, 5> rows;
+        juce::Rectangle<int> box, curveArea;
+    };
 
     ClarityAudioProcessor& proc;
     struct Col
     {
-        K ms, ts, trAtk, trSus, ratio, upRatio, floor, thr, att, rel, drive, out;
-        juce::TextButton dynOn { "" }, satOn { "" }, dir { "DOWN" }, autoAtt { "AUTO" }, autoRel { "AUTO" };
-        std::unique_ptr<BA> dynOnAtt, satOnAtt, autoAttAtt, autoRelAtt;
-        juce::ComboBox model; std::unique_ptr<CA> modelAtt;
-        juce::ComboBox curve; std::unique_ptr<CA> curveAtt;   // 1.5.5: saturation curve = per-band clipper (Soft / Hard Clip ...)
+        K ms, ts, trAtk, trSus, thr, ratio, upRatio, floor, att, rel, drive, out;
+        juce::TextButton range, dynOn { "DYNAMICS" }, satOn { "SATURATION" }, expert { "EXPERT" }, autoAtt { "AUTO" }, autoRel { "AUTO" }, details { "..." };
+        std::array<juce::TextButton, 3> dir { juce::TextButton { "DOWN" }, juce::TextButton { "UP" }, juce::TextButton { "DUAL" } };
+        std::array<juce::TextButton, 3> speed { juce::TextButton { "SLOW" }, juce::TextButton { "MEDIUM" }, juce::TextButton { "FAST" } };
         std::array<juce::TextButton, 3> harm { juce::TextButton { "ODD" }, juce::TextButton { "EVEN" }, juce::TextButton { "BOTH" } };
-        juce::Rectangle<int> area, secMatrix, secTrans, secDyn, secSat, secOut, meter, harmArea;   // 1.5.5: secTrans = own TRANSIENT SHAPER box
+        std::unique_ptr<BA> dynOnAtt, satOnAtt, autoAttAtt, autoRelAtt;
+        juce::ComboBox curve; std::unique_ptr<CA> curveAtt;
+        juce::Label harmL, attNow, relNow;                 // attNow / relNow: the running AUTO times
+        juce::Rectangle<int> area, meter;
+        std::array<int, 3> lines {};                       // y of the separators
         float shownDyn = 0.0f;
     };
     std::array<Col, 3> cols;
+    juce::TextButton clipOn { "OUT CLIP" }, suggestBtn;
+    std::unique_ptr<BA> clipOnAtt;
+    juce::ComboBox clipMode; std::unique_ptr<CA> clipModeAtt;
+    K clipCeil, clipLook;
+    int clipLine = 0;
+    Popup popup;
     bool sectionOn = true;
-    std::array<int, 20> last {};
-};
-
-// 1.5: SHAPER hub - sub-tabs MATRIX / SAT (processing order is unchanged)
-class ShaperHub : public juce::Component
-{
-public:
-    explicit ShaperHub (ClarityAudioProcessor&);
-    void setSectionEnabled (bool on) { sat.setSectionEnabled (on); matrix.setSectionEnabled (on); }
-    void paint (juce::Graphics&) override;
-    void resized() override;
-    void showSub (int s);
-
-private:
-    MatrixPanel matrix;
-    ShaperPanel sat;
-    juce::TextButton subMatrix { "MATRIX" }, subSat { "SAT / CLIP" };
+    std::vector<int> last;
 };
 
 class ClarityMainView : public juce::Component, private juce::Timer
@@ -348,7 +315,7 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
     ReductionGraph graph;
     MotionPanel motionPanel;
-    ShaperHub shaperHub;
+    ShaperPanel shaperPanel;
     TransientPanel declick;   // right panel, between ADVANCED and VOLUME (always visible)
     AnalyzerView analyzer;
     MeterStrip meters;
@@ -367,12 +334,13 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt, deltaAtt, liveAtt, matchAtt;
     juce::String abText;                       // 1.0.2: "A/B +1.8 dB" in the MONITOR header while matching is active
     juce::Rectangle<int> abTextArea;
-    juce::TextButton cleanTgl { "CLEAN" }, enhanceTgl { "RESYNTH" }, motionTgl { "MOTION" }, satTgl { "SHAPER" };
+    juce::TextButton cleanTgl, enhanceTgl, motionTgl, satTgl;   // power dots on the tabs / in the RESYNTH title
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> blockAtt;
     void updateSectionStates();
     std::array<int, 5> lastStates { -1, -1, -1, -1, -1 };   // clean, resynth, motion, shaper, live
 
-    Knob strength, detail, attack, release, bright;
+    Knob strength;
+    Bar detail, attack, release, bright;
     Knob eSub, eSubFreq, eLow, eMid, eHigh, eAir, eAirBand, eAirBandHz;
     Bar harmonic, percussive, knee, transient, resDepth, resSel, resThr, range, mix, masking, holeFill, output, input;   // holeFill: 1.0.3
     juce::TextButton linkBtn { "LINK" }, autoGainBtn { "AUTO GAIN" };
@@ -382,8 +350,20 @@ private:
     void gang (bool fromInput);
     int shownPreset = -1;
     juce::Rectangle<int> enhanceArea;
-    std::array<juce::Rectangle<int>, 3> eCards;   // 1.5.2: RESYNTHESIS cards LOW | MID/HIGH | AIR
-    int shownAirIdx = -1, shownSubNote = -1;
+    // rarely used settings fold away; the closed line says how many differ from the default
+    juce::TextButton advancedBtn { "ADVANCED" }, qualityBtn { "QUALITY" };
+    void refreshAdvancedInfo();
+    void layoutRightPanel();
+    // RESOLUTION / OS LIVE / OS RENDER, opened by QUALITY; a click outside closes it
+    struct QualityPopup : public juce::Component
+    {
+        std::function<void()> onClose;
+        juce::Rectangle<int> box;
+        void paint (juce::Graphics&) override;
+        void mouseDown (const juce::MouseEvent& e) override { if (! box.contains (e.getPosition()) && onClose) onClose(); }
+    };
+    QualityPopup quality;
+    FilterControls bandFilter;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ClarityMainView)
 };

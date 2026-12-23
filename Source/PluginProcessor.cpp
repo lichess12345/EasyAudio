@@ -128,8 +128,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
                      StringArray { "Linear", "Soft Clip", "Hard Clip", "Tanh", "Sine Fold", "Tri Fold" }, 1));
         add (ParamID::sp (b, "Drive"), bn + " Drive", { 0.0f, 24.0f, 0.1f }, 0.0f, db);
         add (ParamID::sp (b, "Ceil"),  bn + " Ceiling", { -24.0f, 0.0f, 0.1f }, 0.0f, db);
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "Asym"), 1 }, bn + " Asymmetric (legacy)", false));
-        add (ParamID::sp (b, "AsymAmt"), bn + " Asym Amount", { 0.0f, 1.0f, 0.01f }, 0.3f, pct);
+        add (ParamID::sp (b, "AsymAmt"), bn + " Even Amount", { 0.0f, 1.0f, 0.01f }, 0.3f, pct);
         add (ParamID::sp (b, "H2"),  bn + " 2nd Harmonic", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::sp (b, "H3"),  bn + " 3rd Harmonic", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::sp (b, "Mix"), bn + " Mix", { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
@@ -162,9 +161,6 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::declickOn, 1 }, "De-Click On", false));
     add (ParamID::declickAmt,  "De-Click Amount",      { 0.0f, 1.0f, 0.01f }, 0.7f, pct);
     add (ParamID::declickSens, "De-Click Sensitivity", { 0.0f, 1.0f, 0.01f }, 0.5f, pct);
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::tsOn, 1 }, "Transient Shaper On (legacy)", false));
-    add (ParamID::tsAttack,  "Transient Attack (legacy)",  { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
-    add (ParamID::tsSustain, "Transient Sustain (legacy)", { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
     // appended (1.5): SHAPER hub / MATRIX view, per band. Defaults are neutral (= 1.4 sound).
     for (int b = 0; b < 3; ++b)
     {
@@ -172,8 +168,8 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynOn"), 1 }, bn + " Dynamics On", false));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynDir"), 1 }, bn + " Dynamics Direction",
                      StringArray { "Downward", "Upward", "Dual" }, 0));
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynModel"), 1 }, bn + " Dynamics Model",
-                     StringArray { "Digital", "VCA", "FET", "Opto", "Tube", "PWM" }, 0));
+        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynSpeed"), 1 }, bn + " Dynamics Speed",
+                     StringArray { "Slow", "Medium", "Fast" }, 1));
         add (ParamID::sp (b, "DynThr"),   bn + " Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, db);
         add (ParamID::sp (b, "DynRatio"), bn + " Ratio", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f,
              [] (float v, int) { return "1:" + String (v, v < 10.0f ? 1 : 0); });
@@ -197,12 +193,12 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "MS"), bn + " Stereo Focus", { -1.0f, 1.0f, 0.01f }, 0.0f, focusText ("Mid+Side", "Mid", "Side"));
         add (ParamID::sp (b, "TS"), bn + " Hits/Tails Focus", { -1.0f, 1.0f, 0.01f }, 0.0f, focusText ("Hits+Tails", "Hits", "Tails"));
     }
-    // appended (1.5.1): auto attack / auto release of the band dynamics
+    // appended (1.5.1): auto attack / auto release of the band dynamics (on by default)
     for (int b = 0; b < 3; ++b)
     {
         const String bn = sName[b];
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoAtt"), 1 }, bn + " Auto Attack", false));
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoRel"), 1 }, bn + " Auto Release", false));
+        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoAtt"), 1 }, bn + " Auto Attack", true));
+        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoRel"), 1 }, bn + " Auto Release", true));
         add (ParamID::sp (b, "DynUpRatio"), bn + " Upward Ratio (Dual)", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f,
              [] (float v, int) { return "1:" + String (v, v < 10.0f ? 1 : 0); });
     }
@@ -368,8 +364,8 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
         sb.h2 = v (ParamID::sp (b, "H2")); sb.h3 = v (ParamID::sp (b, "H3"));
         sb.mix = v (ParamID::sp (b, "Mix")); sb.outDb = v (ParamID::sp (b, "Out"));
         sb.dynOn = v (ParamID::sp (b, "DynOn")) > 0.5f;
+        sb.dynSpeed = juce::roundToInt (v (ParamID::sp (b, "DynSpeed")));
         sb.dynDir = juce::roundToInt (v (ParamID::sp (b, "DynDir")));
-        sb.dynModel = juce::roundToInt (v (ParamID::sp (b, "DynModel")));
         sb.dynThrDb = v (ParamID::sp (b, "DynThr")); sb.dynRatio = v (ParamID::sp (b, "DynRatio"));
         sb.dynAttMs = v (ParamID::sp (b, "DynAtt")); sb.dynRelMs = v (ParamID::sp (b, "DynRel"));
         sb.dynAutoAtt = v (ParamID::sp (b, "DynAutoAtt")) > 0.5f; sb.dynAutoRel = v (ParamID::sp (b, "DynAutoRel")) > 0.5f;
@@ -766,12 +762,7 @@ void ClarityAudioProcessor::setCurrentProgram (int index)
 juce::File ClarityAudioProcessor::userPresetDir()
 {
     const auto docs = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
-    const auto dir = docs.getChildFile ("EasyAudio Presets");
-    // 1.0.0 rename (formerly Clarity-XL): copy the old user presets once; the old folder stays untouched
-    const auto legacy = docs.getChildFile ("Clarity-XL Presets");
-    if (! dir.isDirectory() && legacy.isDirectory())
-        legacy.copyDirectoryTo (dir);
-    return dir;
+    return docs.getChildFile ("EasyAudio Lite Presets");
 }
 
 juce::StringArray ClarityAudioProcessor::userPresetNames() const
@@ -812,7 +803,6 @@ bool ClarityAudioProcessor::loadUserPreset (const juce::String& name)
     if (apvts.state.hasProperty ("uiWidth")) tree.setProperty ("uiWidth", apvts.state.getProperty ("uiWidth"), nullptr);
     const float byp = apvts.getRawParameterValue (ParamID::bypass)->load();
     const float abm = apvts.getRawParameterValue (ParamID::abMatch)->load();
-    migrateState (tree);
     apvts.replaceState (tree);
     if (auto* b = apvts.getParameter (ParamID::bypass)) b->setValueNotifyingHost (byp);
     if (auto* m = apvts.getParameter (ParamID::abMatch)) m->setValueNotifyingHost (abm);   // 1.0.2: a monitoring mode
@@ -851,41 +841,8 @@ void ClarityAudioProcessor::setStateInformation (const void* data, int sizeInByt
             auto tree = juce::ValueTree::fromXml (*xml);
             currentPreset = (int) tree.getProperty ("preset", 0);
             currentUserPreset = tree.getProperty ("userPreset", "").toString();
-            migrateState (tree);
             apvts.replaceState (tree);
         }
-}
-
-// Older states -> 1.5 (redundancies removed). Only touches states saved before the parameters existed.
-void ClarityAudioProcessor::migrateState (juce::ValueTree& tree)
-{
-    auto param = [&tree] (const juce::String& id) { return tree.getChildWithProperty ("id", id); };
-    auto get = [&] (const juce::String& id, float def) { auto p = param (id); return p.isValid() ? (float) p.getProperty ("value", def) : def; };
-    auto set = [&] (const juce::String& id, float v)
-    {
-        auto p = param (id);
-        if (! p.isValid()) { p = juce::ValueTree ("PARAM"); p.setProperty ("id", id, nullptr); tree.appendChild (p, nullptr); }
-        p.setProperty ("value", v, nullptr);
-    };
-    if (! param (ParamID::sp (0, "Harm")).isValid())   // saved before 1.5
-    {
-        // ASYM switch -> harmonics choice (off = odd, on = both)
-        for (int b = 0; b < 3; ++b) set (ParamID::sp (b, "Harm"), get (ParamID::sp (b, "Asym"), 0.0f) > 0.5f ? 2.0f : 0.0f);
-        // full-band transient shaper -> the same attack / sustain on all three bands
-        if (get (ParamID::tsOn, 0.0f) > 0.5f)
-        {
-            const float a = get (ParamID::tsAttack, 0.0f), su = get (ParamID::tsSustain, 0.0f);
-            for (int b = 0; b < 3; ++b) { set (ParamID::sp (b, "TrAtk"), a); set (ParamID::sp (b, "TrSus"), su); }
-        }
-        set (ParamID::tsOn, 0.0f);
-    }
-    if (! param (ParamID::monoHzLive).isValid())        // saved before 1.0.4
-    {
-        // a state saved in LIVE keeps its bass-mono filter; everything else gets the new LIVE defaults
-        const bool live = get (ParamID::liveMode, 0.0f) > 0.5f;
-        set (ParamID::monoHzLive, live ? get (ParamID::monoHz, 120.0f) : 60.0f);
-        set (ParamID::monoSlopeLive, live ? get (ParamID::monoSlope, 1.0f) : 0.0f);
-    }
 }
 
 juce::AudioProcessorEditor* ClarityAudioProcessor::createEditor() { return new ClarityEditor (*this); }

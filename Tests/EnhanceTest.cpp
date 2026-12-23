@@ -267,6 +267,29 @@ int main() {
         std::printf("dynamics auto release: quiet part after a burst %.1f dB (fixed 200 ms) -> %.1f dB (auto); auto attack onset %.1f dB (fixed 30 ms) -> %.1f dB (auto) %s\n",
                     recF, recR, onF, onA, ok?"OK":"FAIL"); fails += ok?0:1;
     }
+    {   // band detector: SLOW / MEDIUM / FAST differ clearly on the same material, manual times act exactly as shown,
+        // and the result does not depend on the block size
+        std::vector<float> X ((size_t) sr * 4);
+        for (size_t i = 0; i < X.size(); ++i) { const double t = i / sr, ph = std::fmod (t, 0.5);
+            X[i] = (float) std::abs ((0.05 + 0.8 * std::exp (-ph / 0.06)) * std::sin (2 * M_PI * 1000 * t)); }
+        auto run = [&] (DynSpeed sp, int block) { BandDetector d; d.prepare (sr); std::vector<float> o (X.size());
+            for (size_t i = 0; i < X.size(); ++i) { if (i % (size_t) block == 0) d.configure (sp, 1, true, true, 10, 120); o[i] = d.process (X[i]); }
+            return std::tuple { o, d.attackMs(), d.releaseMs() }; };
+        const auto [oS, aS, rS] = run (DynSpeed::Slow, 512); const auto [oM, aM, rM] = run (DynSpeed::Medium, 512); const auto [oF, aF, rF] = run (DynSpeed::Fast, 512);
+        const bool order = aS > 1.8f * aM && aM > 1.8f * aF && rS > 1.5f * rM && rM > 1.5f * rF;
+        const auto o2 = std::get<0> (run (DynSpeed::Medium, 37)); double dBlk = 0;
+        for (size_t i = 0; i < o2.size(); ++i) dBlk = std::max (dBlk, (double) std::abs (o2[i] - oM[i]));
+        // manual: DC step, time to 63.2 % of the way in dB
+        auto step = [&] (float att, float rel, bool up) { BandDetector d; d.prepare (sr); d.configure (DynSpeed::Fast, 0, false, false, att, rel);
+            for (int i = 0; i < (int) sr * 3; ++i) d.process (up ? 0.01f : 1.0f);
+            const float from = up ? -40.0f : 0.0f, to = up ? 0.0f : -40.0f, target = from + 0.632f * (to - from);
+            int n = 0; while (n < (int) sr * 3) { const float e = d.process (up ? 1.0f : 0.01f); ++n; if (up ? e >= target : e <= target) break; }
+            return 1000.0 * n / sr; };
+        const double sa = step (20, 200, true), srl = step (20, 200, false);
+        const bool ok = order && dBlk < 1e-6 && std::abs (sa - 20) < 2.5 && std::abs (srl - 200) < 40;   // the 10 ms RMS part (30 %) fades out before the release can act fully
+        std::printf ("dynamics speeds (attack / release now): slow %.1f / %.0f, medium %.1f / %.0f, fast %.1f / %.0f ms; block size 512 vs 37: %.1e dB; manual 20 / 200 ms measured %.1f / %.0f ms %s\n",
+                     aS, rS, aM, rM, aF, rF, dBlk, sa, srl, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+    }
     {   // matrix: mid only leaves the side signal untouched and vice versa
         auto L = sine (1000, 0.4), R = sine (1000, 0.25, 0.9);
         // Linear-phase split: its band sum is a pure delay, so the neutral reference is bit-comparable.

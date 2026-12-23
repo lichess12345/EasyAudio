@@ -14,7 +14,7 @@
 #include "Crossover.h"
 #include "DelayLine.h"
 #include "MotionStage.h"   // FilterCfg
-#include "mmc/Detector.h"
+#include "BandDetector.h"
 #include "mmc/GainComputer.h"
 #include "TransientCore.h"
 #include <array>
@@ -52,7 +52,7 @@ struct ShapeBand
     // Dynamics: the compressor core of mmCompressor, linked stereo, before the saturation.
     bool  dynOn = false;
     int   dynDir = 0;          // mmc::Direction: 0 down, 1 up, 2 dual
-    int   dynModel = 0;        // mmc::CompressorType: Digital, VCA, FET, Opto, Tube, PWM
+    int   dynSpeed = 1;        // DynSpeed: slow, medium, fast (used by the AUTO times)
     float dynThrDb = -18.0f;
     float dynRatio = 2.0f;
     float dynFloorDb = -60.0f; // 1.5.2: upward floor - the lift fades out over 12 dB below it
@@ -113,6 +113,9 @@ public:
     float getSuggestedLookMs() const noexcept { return suggestMs.load(); }
     // MATRIX view meters: deepest dynamics gain change (dB, < 0 cut, > 0 boost) since the last call
     float takeDynDb (int band) noexcept { return dynMeter[(size_t) band].exchange (0.0f); }
+    // times the band detector uses right now (ms) - the GUI shows them while AUTO is on
+    float getDynAttackMs (int band) const noexcept { return dynAttNow[(size_t) band].load (std::memory_order_relaxed); }
+    float getDynReleaseMs (int band) const noexcept { return dynRelNow[(size_t) band].load (std::memory_order_relaxed); }
     static float curve (Curve c, float x) noexcept;
 
 private:
@@ -153,19 +156,18 @@ private:
     void hubBand (int band, float* const* x, int nc, int n, const ShapeBand& b, bool enabled, double rate) noexcept;
     struct HubState
     {
-        mmc::LevelDetector det;
+        BandDetector det;
         double detRate = 0.0;
         std::array<BandState, 2> mirror {};   // shaper state of the negated input (odd / even split)
         std::array<float, 2> dryPrev {};      // one-sample delay of the dry band
         std::array<float, 2> inPrev {};       // one-sample delay of the shaper input (after the dynamics)
         float maskPrev = 0.0f;
-        double crestPeak = 0.0, crestRms = 0.0;   // crest-factor detector for auto attack / release (1.5.1)
         TransientCore tc;                     // transient / sustain analysis + attack / sustain gain (linked)
     };
     std::array<HubState, 3> hub {};
     std::array<std::vector<std::vector<float>>, 3> hubDry, hubMirror;   // [band][ch][lane samples]
     std::vector<float> hubTmp, hubMask;
-    std::array<std::atomic<float>, 3> dynMeter {};
+    std::array<std::atomic<float>, 3> dynMeter {}, dynAttNow {}, dynRelNow {};
     BandSplitter split;
     std::array<Lane, numLanes> lanes;
     int osMax = 0, maxBlk = 512, numCh = 2;

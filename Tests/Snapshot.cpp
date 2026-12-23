@@ -266,20 +266,6 @@ static int procTest()
         const bool okL = std::abs (li + 12.04f) < 0.15f && std::abs (lo + 12.04f) < 0.15f && std::abs (p.outLoud.truePeakDb() + 12.04f) < 0.3f;
         std::printf ("loudness meters (bypass, -12 dBFS sine): in %.2f LUFS, out %.2f LUFS, TP %.2f dBTP %s\n", li, lo, p.outLoud.truePeakDb(), okL ? "OK" : "FAIL"); fails += okL ? 0 : 1;
     }
-    {   // 1.5 migration: a 1.4 state with ASYM on and the full-band transient shaper -> harmonics "Both", attack/sustain on all bands
-        ClarityAudioProcessor p;
-        auto tree = p.apvts.copyState();
-        for (const char* id : { "s1Harm", "s2Harm", "s3Harm", "s1TrAtk", "s2TrAtk", "s3TrAtk", "s1TrSus", "s2TrSus", "s3TrSus" })
-            tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
-        auto setT = [&tree] (const juce::String& id, float v) { tree.getChildWithProperty ("id", id).setProperty ("value", v, nullptr); };
-        setT (ParamID::sp (1, "Asym"), 1.0f); setT (ParamID::tsOn, 1.0f); setT (ParamID::tsAttack, 0.4f); setT (ParamID::tsSustain, -0.2f);
-        juce::MemoryBlock mb; p.copyXmlToBinary (*tree.createXml(), mb);
-        ClarityAudioProcessor q; q.setStateInformation (mb.getData(), (int) mb.getSize());
-        auto v = [&q] (const juce::String& id) { return q.apvts.getRawParameterValue (id)->load(); };
-        const bool ok = juce::roundToInt (v ("s2Harm")) == 2 && juce::roundToInt (v ("s1Harm")) == 0
-                     && std::abs (v ("s3TrAtk") - 0.4f) < 1e-4f && std::abs (v ("s1TrSus") + 0.2f) < 1e-4f && v (ParamID::tsOn) < 0.5f;
-        std::printf ("1.4 -> 1.5 state migration (ASYM -> Both, transient shaper -> per band): %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
-    }
     {   // 1.0.3 hole fill: default 0, constant latency, finite, bit-exact again after switching it off (standard + multi resolution)
         auto runFill = [&] (int mode, std::function<float (int)> fillAt, std::vector<float>& out, int& latency) {
             ClarityAudioProcessor proc; proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
@@ -374,22 +360,11 @@ static int procTest()
         std::printf ("width switching: largest step %.4f (steady %.4f) %s\n", stepOn, stepRef, okC ? "OK" : "FAIL");
         fails += ok && okC ? 0 : 1;
     }
-    {   // 1.0.4: LIVE has its own bass-mono filter (60 Hz, 12 dB/oct); old states keep their sound
+    {   // 1.0.4: LIVE has its own bass-mono filter (60 Hz, 12 dB/oct)
         ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs);
         const auto a = p.currentStereo(); setP (p, ParamID::liveMode, 1); p.prepareToPlay (sr, bs); const auto b = p.currentStereo();
         const bool okD = std::abs (a.monoHz - 120) < 0.6 && a.slope == 4 && std::abs (b.monoHz - 60) < 0.6 && b.slope == 2;
-        auto load = [&] (float width, float live) {
-            ClarityAudioProcessor o4; auto tree = o4.apvts.copyState();
-            for (auto* id : { ParamID::monoHzLive, ParamID::monoSlopeLive }) tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
-            auto setT = [&tree] (const char* id, float v) { tree.getChildWithProperty ("id", id).setProperty ("value", v, nullptr); };
-            setT (ParamID::width, width); setT (ParamID::liveMode, live); setT (ParamID::monoHz, 150.0f); setT (ParamID::monoSlope, 2.0f);
-            juce::MemoryBlock mb; o4.copyXmlToBinary (*tree.createXml(), mb);
-            auto q = std::make_unique<ClarityAudioProcessor>(); q->setPlayConfigDetails (2, 2, sr, bs);
-            q->setStateInformation (mb.getData(), (int) mb.getSize()); q->prepareToPlay (sr, bs); return q->currentStereo(); };
-        const auto w1 = load (1.0f, 0), w2 = load (1.5f, 0), lv = load (1.0f, 1);
-        const bool okM = std::abs (w1.monoHz - 150) < 0.6 && std::abs (w2.width - 1.5f) < 0.01f && std::abs (w2.monoHz - 150) < 0.6 && std::abs (lv.monoHz - 150) < 0.6 && lv.slope == 8;
-        std::printf ("LIVE bass mono %.0f Hz slope %d (normal %.0f Hz slope %d) %s, 1.0.3 -> 1.0.4 migration %s\n", b.monoHz, (int) b.slope, a.monoHz, (int) a.slope,
-                     okD ? "OK" : "FAIL", okM ? "OK" : "FAIL"); fails += okD && okM ? 0 : 1;
+        std::printf ("LIVE bass mono %.0f Hz slope %d (normal %.0f Hz slope %d) %s\n", b.monoHz, (int) b.slope, a.monoHz, (int) a.slope, okD ? "OK" : "FAIL"); fails += okD ? 0 : 1;
     }
     std::printf (fails ? "PROCESSOR TESTS FAILED\n" : "PROCESSOR TESTS PASSED\n");
     return fails;
@@ -478,10 +453,10 @@ int main (int argc, char** argv)
     if (argc > 3)
     {
         std::function<juce::Component* (juce::Component*, const juce::String&)> find = [&] (juce::Component* c, const juce::String& id) -> juce::Component* {
-            if (c->getComponentID() == id) return c;
+            if (c->getComponentID() == id || c->getName() == id) return c;
             for (auto* ch : c->getChildren()) if (auto* r = find (ch, id)) return r;
             return nullptr; };
-        // several buttons: "tabShaper,subSat" (clicked in order)
+        // several buttons: "tabShaper,details1" (clicked in order)
         for (auto& id : juce::StringArray::fromTokens (argv[3], ",", ""))
             if (auto* b = dynamic_cast<juce::Button*> (find (ed.get(), id))) b->triggerClick();
     }

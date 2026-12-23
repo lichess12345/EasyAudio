@@ -2,12 +2,12 @@ name: Build & Release
 
 on:
   push:
-    branches: [main]
-    tags: ['v*', 'easyaudio-v*']
+    branches: [lite]
+    tags: ['easyaudio-lite-v*']
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag (e.g. easyaudio-v1.0.0). Leer lassen = nur bauen, kein Release.'
+        description: 'Release tag (e.g. easyaudio-lite-v1.0.0). Leer lassen = nur bauen, kein Release.'
         required: false
         default: ''
 
@@ -20,16 +20,17 @@ concurrency:
 
 env:
   JUCE_VERSION: 8.0.4          # same version Build-Windows.bat uses
-  PRODUCT_NAME: EasyAudio      # PRODUCT_NAME in juce_add_plugin (bundle file names)
+  PRODUCT_NAME: EasyAudio Lite   # PRODUCT_NAME in juce_add_plugin (bundle file names)
   CMAKE_TARGET: ClarityXL      # target name in juce_add_plugin
   TEST_OPTION: CLARITY_BUILD_TESTS
 
 jobs:
   # ---------------------------------------------------------------------------
   # Release tag / version label
-  #   - push of tag v* / easyaudio-v*         -> release with that tag (EasyAudio = formerly Clarity-XL)
-  #   - workflow_dispatch with release_tag v* -> release with that tag
-  #   - push to main whose commit message contains "[release vX.Y.Z]" -> release
+  #   - push of tag easyaudio-lite-v*         -> release with that tag
+  #   - workflow_dispatch with release_tag    -> release with that tag
+  #   - push to lite whose commit message contains "[release easyaudio-lite-vX.Y.Z]" -> release
+  #     (never marked "latest": that label stays with EasyAudio)
   #   - anything else                         -> build only (label dev-<sha>)
   # ---------------------------------------------------------------------------
   meta:
@@ -45,15 +46,15 @@ jobs:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
           TAG=""
-          if [[ "$GITHUB_REF" == refs/tags/v* || "$GITHUB_REF" == refs/tags/easyaudio-v* ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/easyaudio-lite-v* ]]; then
             TAG="$GITHUB_REF_NAME"
-          elif [[ "$INPUT_TAG" == v* || "$INPUT_TAG" == easyaudio-v* ]]; then
+          elif [[ "$INPUT_TAG" == easyaudio-lite-v* ]]; then
             TAG="$INPUT_TAG"
-          elif [[ "$GITHUB_REF" == refs/heads/main && "$COMMIT_MSG" =~ \[release\ ((easyaudio-)?v[0-9][0-9A-Za-z.+-]*)\] ]]; then
+          elif [[ "$GITHUB_REF" == refs/heads/lite && "$COMMIT_MSG" =~ \[release\ (easyaudio-lite-v[0-9][0-9A-Za-z.+-]*)\] ]]; then
             TAG="${BASH_REMATCH[1]}"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          LABEL="${TAG#easyaudio-}"   # zip names: EasyAudio-v1.0.0-<platform>.zip
+          LABEL="${TAG#easyaudio-lite-}"   # zip names: EasyAudio-Lite-v1.0.0-<platform>.zip
           echo "label=${LABEL:-dev-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
           echo "Release tag: '${TAG}'"
 
@@ -157,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           ART="build/${CMAKE_TARGET}_artefacts/Release"
-          NAME="${PRODUCT_NAME}-${{ needs.meta.outputs.label }}-${{ matrix.platform }}"
+          NAME="${PRODUCT_NAME// /-}-${{ needs.meta.outputs.label }}-${{ matrix.platform }}"
           STAGE="dist/${NAME}"
           mkdir -p "$STAGE/VST3" "$STAGE/CLAP" "$STAGE/Standalone"
 
@@ -170,7 +171,7 @@ jobs:
           esac
           cp LICENSE README.md "$STAGE/" 2>/dev/null || true
           mkdir -p "$STAGE/Manual/img"   # user manual (PDF) + the screenshots it uses
-          cp docs/EasyAudio-Manual.pdf "$STAGE/Manual/" 2>/dev/null || true
+          cp docs/EasyAudio-Lite-Manual.pdf "$STAGE/Manual/" 2>/dev/null || true
           cp docs/img/*.png "$STAGE/Manual/img/" 2>/dev/null || true
 
           if [[ "${{ runner.os }}" == "macOS" ]]; then
@@ -225,6 +226,7 @@ jobs:
           gh release create "$TAG" release/*.zip \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "${PRODUCT_NAME} ${TAG}" \
+            --latest=false \
+            --title "${PRODUCT_NAME} ${TAG#easyaudio-lite-v}" \
             --generate-notes \
             --notes "Unsigned builds. macOS: after copying, run \`xattr -cr\` on the .vst3/.app if Gatekeeper blocks them."

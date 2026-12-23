@@ -69,9 +69,6 @@ namespace ParamID
     inline constexpr const char* declickOn   = "declickOn";
     inline constexpr const char* declickAmt  = "declickAmount";
     inline constexpr const char* declickSens = "declickSens";
-    inline constexpr const char* tsOn        = "tsOn";
-    inline constexpr const char* tsAttack    = "tsAttack";
-    inline constexpr const char* tsSustain   = "tsSustain";
     // added in EasyAudio 1.0.2: level-matched A/B (bypass follows the loudness of the processed output), default off
     inline constexpr const char* abMatch    = "abMatch";
     // added in EasyAudio 1.0.3: CLEAN hole fill (matched noise into strongly reduced bins), default 0 = bit-exact 1.0.2 sound
@@ -115,7 +112,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "EasyAudio"; }
+    const juce::String getName() const override { return "EasyAudio Lite"; }
     bool acceptsMidi() const override  { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -175,9 +172,10 @@ public:
     clarity::CharacterChain& getChain() noexcept { return chain; }
     float suggestedLookMs() const noexcept { return chain.getSuggestedLookMs(); }
     float takeShaperDynDb (int band) noexcept { return chain.takeShaperDynDb (band); }
+    float shaperDynAttackMs (int band) const noexcept { return chain.shaperDynAttackMs (band); }
+    float shaperDynReleaseMs (int band) const noexcept { return chain.shaperDynReleaseMs (band); }
     // 1.5: oversampling lane for a target Nyquist (0 = manual lane), clamped to 1x..8x
     static int laneForTarget (int target, double sampleRate) noexcept;
-    static void migrateState (juce::ValueTree& tree);
     bool isRenderingOffline() const noexcept { return renderingNow.load(); }
     // LIVE: low-latency configuration (short CLEAN window, no oversampling, minimum-phase
     // filters) for tracking and live use. Switching re-prepares the DSP and reports the new latency.
@@ -185,7 +183,7 @@ public:
 
     static const std::vector<Preset>& presets();
 
-    // user presets: one XML file per preset in Documents/EasyAudio Presets (shared by all hosts;
+    // user presets: one XML file per preset in Documents/EasyAudio Lite Presets (shared by all hosts;
     // presets from the old "Clarity-XL Presets" folder are copied over once, the old folder is kept)
     static juce::File userPresetDir();
     juce::StringArray userPresetNames() const;
