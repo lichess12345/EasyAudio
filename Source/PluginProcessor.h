@@ -55,6 +55,8 @@ namespace ParamID
     inline constexpr const char* monoHz     = "monoFreq";
     inline constexpr const char* monoSlope  = "monoSlope";
     inline constexpr const char* width      = "widthAbove";
+    inline constexpr const char* monoHzLive    = "monoHzLive";      // 1.0.4: LIVE has its own bass-mono filter values
+    inline constexpr const char* monoSlopeLive = "monoSlopeLive";
     inline constexpr const char* monoAll    = "monoAll";
     inline constexpr const char* audition   = "bassAudition";
     inline constexpr const char* balance    = "balance";

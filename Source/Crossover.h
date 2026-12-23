@@ -15,6 +15,7 @@
 // IIR-only (LIVE): prepare with firLength 0 -> no FIR, zero latency; Linear and Mixed fall back
 // to MinPhase (Analog stays Analog).
 
+#include "RealFft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <functional>
@@ -76,12 +77,11 @@ private:
     };
     void compute (Chan&) noexcept;
     void spectra (const std::vector<float>& ir, std::vector<Spec>& dst);
-    void toSpec (const float* interleaved, Spec& dst) const noexcept;
     void inverse (const Spec& src, float* outB) noexcept;
     void convolve (const Chan& c, const std::vector<Spec>& Hj, Spec& dst) noexcept;
 
     int N = 0, B = 128, P = 1, numIRs = 0;
-    std::unique_ptr<juce::dsp::FFT> fft;
+    std::unique_ptr<RealFft> fft;
     // two generations of IR spectra: [gen & 1][ir][partition][bin]
     std::array<std::array<std::vector<Spec>, maxIRs>, 2> H;
     std::array<int, 2> slotIRs { 0, 0 };

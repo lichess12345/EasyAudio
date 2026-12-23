@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ClarityXL VERSION 1.0.3 LANGUAGES C CXX)
+project(ClarityXL VERSION 1.0.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -63,7 +63,7 @@ target_sources(ClarityXL PRIVATE
     Source/mmc/GainComputer.cpp
     Source/mmc/Detector.cpp
     Source/mmc/CompressorModels.cpp
-    Source/StereoTools.cpp
+    Source/StereoTools.cpp Source/AmbienceSide.cpp
     Source/CharacterChain.cpp
     Source/Analyzer.cpp
     Source/Loudness.cpp
@@ -100,10 +100,13 @@ target_link_libraries(ClarityXL
 # Offline self-test (no GUI): null test, latency, reduction sanity
 option(CLARITY_BUILD_TESTS "Build engine self-test" OFF)
 if(CLARITY_BUILD_TESTS)
+    if (MSVC)
+        add_compile_definitions (_USE_MATH_DEFINES)   # M_PI for the tests
+    endif()
     juce_add_console_app(ClarityEngineTest PRODUCT_NAME "ClarityEngineTest")
     target_sources(ClarityEngineTest PRIVATE Source/SpectralEngine.cpp Tests/EngineTest.cpp)
     juce_add_console_app(ClarityEnhanceTest PRODUCT_NAME "ClarityEnhanceTest")
-    target_sources(ClarityEnhanceTest PRIVATE Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/CharacterChain.cpp Tests/EnhanceTest.cpp)
+    target_sources(ClarityEnhanceTest PRIVATE Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Tests/EnhanceTest.cpp)
     target_include_directories(ClarityEnhanceTest PRIVATE Source)
     target_compile_definitions(ClarityEnhanceTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityEnhanceTest PRIVATE juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
@@ -116,7 +119,7 @@ if(CLARITY_BUILD_TESTS)
     add_executable(ClarityTransientTest Tests/TransientTest.cpp Source/Loudness.cpp Source/TransientStage.cpp)
 
     juce_add_console_app(ClarityLatencyProbe PRODUCT_NAME "ClarityLatencyProbe")
-    target_sources(ClarityLatencyProbe PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/CharacterChain.cpp Source/TransientStage.cpp Tests/LatencyProbe.cpp)
+    target_sources(ClarityLatencyProbe PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Source/TransientStage.cpp Tests/LatencyProbe.cpp)
     target_include_directories(ClarityLatencyProbe PRIVATE Source)
     target_compile_definitions(ClarityLatencyProbe PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityLatencyProbe PRIVATE juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
@@ -128,7 +131,11 @@ if(CLARITY_BUILD_TESTS)
     target_link_libraries(ClarityProbe PRIVATE juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
 
     juce_add_gui_app(ClaritySnapshot PRODUCT_NAME "ClaritySnapshot")
-    target_sources(ClaritySnapshot PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/CharacterChain.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Tests/Snapshot.cpp)
+    set_target_properties(ClaritySnapshot PROPERTIES WIN32_EXECUTABLE FALSE)   # has main() and prints results
+    if (MSVC)
+        target_link_options(ClaritySnapshot PRIVATE /STACK:16777216)   # the self-test keeps many processors on the stack (default: 1 MB)
+    endif()
+    target_sources(ClaritySnapshot PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Tests/Snapshot.cpp)
     target_include_directories(ClaritySnapshot PRIVATE Source)
     target_compile_definitions(ClaritySnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
         JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0

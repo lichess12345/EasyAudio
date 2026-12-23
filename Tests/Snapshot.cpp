@@ -327,6 +327,70 @@ static int procTest()
                      && ClarityAudioProcessor::laneForTarget (2, 88200) == 0 && ClarityAudioProcessor::laneForTarget (1, 44100) == 0;
         std::printf ("Auto oversampling (96k: 4x@48k 2x@96k 1x@192k, 48k: 2x@44.1k 1x@88.2k): %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
     }
+    {   // 1.0.4: WIDTH moves only the room. Panned sources stay, mono sum and latency stay, 100 % is neutral
+        auto runSt = [&] (int kind, float width, std::vector<float>& L, std::vector<float>& R, int& latency) {
+            ClarityAudioProcessor proc; proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
+            for (auto* id : { ParamID::strength, ParamID::resDepth, ParamID::knee, ParamID::autoGain }) setP (proc, id, 0);
+            setP (proc, ParamID::width, width);
+            latency = proc.getLatencySamples(); juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; L.clear(); R.clear();
+            std::mt19937 rng (9); std::normal_distribution<float> nd (0, 0.05f);
+            for (int b = 0; b < 400; ++b) {
+                for (int i = 0; i < bs; ++i) { const float a = nd (rng), c = nd (rng);
+                    buf.setSample (0, i, a); buf.setSample (1, i, kind == 0 ? 0.5f * a : kind == 1 ? 0.0f : c); }   // half left, hard left, diffuse
+                proc.processBlock (buf, midi);
+                for (int i = 0; i < bs; ++i) { L.push_back (buf.getSample (0, i)); R.push_back (buf.getSample (1, i)); } } };
+        auto rmsDb = [] (const std::vector<float>& a, const std::vector<float>& b, float g) {   // a + g b, second half
+            double e = 0; for (size_t i = a.size() / 2; i < a.size(); ++i) { const double v = a[i] + g * b[i]; e += v * v; }
+            return 10 * std::log10 (e / (double) (a.size() / 2) + 1e-20); };
+        std::vector<float> L0, R0, L1, R1; int l0 = 0, l1 = 0; bool ok = true;
+        for (int kind = 0; kind < 3; ++kind)
+        {
+            runSt (kind, 1.0f, L0, R0, l0);
+            for (float w : { 0.5f, 2.0f, 4.0f })
+            {
+                runSt (kind, w, L1, R1, l1);
+                const double left = rmsDb (L1, R1, 0) - rmsDb (L0, R0, 0), side = rmsDb (L1, R1, -1) - rmsDb (L0, R0, -1);
+                const double right = kind == 1 ? rmsDb (R1, L1, 0) - rmsDb (L1, R1, 0) : rmsDb (R1, L1, 0) - rmsDb (R0, L0, 0);
+                double mono = 0; for (size_t i = 0; i < L1.size(); ++i) mono = std::max (mono, (double) std::abs ((L1[i] + R1[i]) - (L0[i] + R0[i])));
+                const bool okW = l1 == l0 && mono < 1e-5
+                    && (kind == 0 ? std::abs (left) < 0.2 && std::abs (right) < 0.2 : kind == 1 ? std::abs (left) < 0.2 && right < -30.0
+                                                                                  : (w < 1 ? side < -2.0 : side > 2.0));
+                std::printf ("width %3.0f %% %s: left %+.2f dB, right %+.2f dB%s, side %+.2f dB, mono sum diff %.1e, latency %d %s\n", w * 100,
+                             kind == 0 ? "half left" : kind == 1 ? "hard left" : "diffuse  ", left, right, kind == 1 ? " (re left)" : "", side, mono, l1, okW ? "OK" : "FAIL");
+                ok = ok && okW;
+            }
+        }
+        // switching the width while audio runs: no clicks (largest sample step stays in the range of the steady signal)
+        ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs);
+        for (auto* id : { ParamID::strength, ParamID::resDepth, ParamID::knee, ParamID::autoGain }) setP (p, id, 0);
+        juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; double stepOn = 0, stepRef = 0; float last = 0;
+        for (int b = 0; b < 400; ++b) {
+            if (b >= 200) setP (p, ParamID::width, (b / 10) % 2 ? 4.0f : 0.0f);
+            for (int i = 0; i < bs; ++i) { const double t = (double) (b * bs + i) / sr;
+                buf.setSample (0, i, (float) (0.2 * std::sin (2 * M_PI * 220 * t))); buf.setSample (1, i, (float) (0.2 * std::sin (2 * M_PI * 331 * t))); }
+            p.processBlock (buf, midi);
+            for (int i = 0; i < bs; ++i) { const float v = buf.getSample (0, i); if (b > 100) { auto& m = b < 200 ? stepRef : stepOn; m = std::max (m, (double) std::abs (v - last)); } last = v; } }
+        const bool okC = stepOn < 4.5 * stepRef;
+        std::printf ("width switching: largest step %.4f (steady %.4f) %s\n", stepOn, stepRef, okC ? "OK" : "FAIL");
+        fails += ok && okC ? 0 : 1;
+    }
+    {   // 1.0.4: LIVE has its own bass-mono filter (60 Hz, 12 dB/oct); old states keep their sound
+        ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs);
+        const auto a = p.currentStereo(); setP (p, ParamID::liveMode, 1); p.prepareToPlay (sr, bs); const auto b = p.currentStereo();
+        const bool okD = std::abs (a.monoHz - 120) < 0.6 && a.slope == 4 && std::abs (b.monoHz - 60) < 0.6 && b.slope == 2;
+        auto load = [&] (float width, float live) {
+            ClarityAudioProcessor o4; auto tree = o4.apvts.copyState();
+            for (auto* id : { ParamID::monoHzLive, ParamID::monoSlopeLive }) tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+            auto setT = [&tree] (const char* id, float v) { tree.getChildWithProperty ("id", id).setProperty ("value", v, nullptr); };
+            setT (ParamID::width, width); setT (ParamID::liveMode, live); setT (ParamID::monoHz, 150.0f); setT (ParamID::monoSlope, 2.0f);
+            juce::MemoryBlock mb; o4.copyXmlToBinary (*tree.createXml(), mb);
+            auto q = std::make_unique<ClarityAudioProcessor>(); q->setPlayConfigDetails (2, 2, sr, bs);
+            q->setStateInformation (mb.getData(), (int) mb.getSize()); q->prepareToPlay (sr, bs); return q->currentStereo(); };
+        const auto w1 = load (1.0f, 0), w2 = load (1.5f, 0), lv = load (1.0f, 1);
+        const bool okM = std::abs (w1.monoHz - 150) < 0.6 && std::abs (w2.width - 1.5f) < 0.01f && std::abs (w2.monoHz - 150) < 0.6 && std::abs (lv.monoHz - 150) < 0.6 && lv.slope == 8;
+        std::printf ("LIVE bass mono %.0f Hz slope %d (normal %.0f Hz slope %d) %s, 1.0.3 -> 1.0.4 migration %s\n", b.monoHz, (int) b.slope, a.monoHz, (int) a.slope,
+                     okD ? "OK" : "FAIL", okM ? "OK" : "FAIL"); fails += okD && okM ? 0 : 1;
+    }
     std::printf (fails ? "PROCESSOR TESTS FAILED\n" : "PROCESSOR TESTS PASSED\n");
     return fails;
 }
@@ -378,6 +442,9 @@ int main (int argc, char** argv)
         ClarityAudioProcessor proc; const double sr = 48000; const int bs = 256;
         proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
         if (argc > 2) proc.setCurrentProgram (juce::String (argv[2]).getIntValue());
+        for (int i = 3; i < argc; ++i)   // further arguments: parameterID=value
+            if (const auto kv = juce::StringArray::fromTokens (argv[i], "=", ""); kv.size() == 2)
+                if (auto* prm = proc.apvts.getParameter (kv[0])) prm->setValueNotifyingHost (prm->convertTo0to1 (kv[1].getFloatValue()));
         juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; juce::Random r;
         const int blocks = (int) (10 * sr / bs);
         const auto t0 = juce::Time::getMillisecondCounterHiRes();

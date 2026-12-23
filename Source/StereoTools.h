@@ -5,9 +5,12 @@
 //    high = EQ(f) * (1 - LP(f))   (above)
 //  so EQ, bass mono, width and audition cost one convolution per channel and keep mid and
 //  side perfectly time aligned. Latency is constant (FIR centre + partition).
+//  Width (1.0.4) changes only the diffuse part of the side signal (AmbienceSide), so panned sources keep their place.
+//  LIVE scales the whole side signal: the analysis needs ~43 ms, which only the linear-phase path has.
 //  LIVE: one minimum-phase FIR per channel with the same magnitude (bass mono, width, audition
 //  and the M/S EQ + air band folded into it), short partitions -> about 1.3 ms of latency.
 
+#include "AmbienceSide.h"
 #include "Crossover.h"
 #include "DelayLine.h"
 #include <array>
@@ -50,6 +53,7 @@ private:
     void redesign (const StereoParams& p);
     bool redesignLive (const StereoParams& p);   // false while the previous IR change still crossfades
     void processLive (float* L, float* R, int n, const StereoParams& p, bool apply);
+    void updateAmbienceTone (const StereoParams& p);
     static void design (std::vector<float>& h, double sr, int N, const MsEq& eq, const StereoParams& p, bool low);
 
     double sr = 48000.0;
@@ -61,6 +65,8 @@ private:
     int blocksSinceDesign = 1000;
     std::vector<float> M, S, dL, dR;
     DelayLine delay;
+    AmbienceSide ambience;
+    float stAmb = 0;
     float stLo = 1, stHi = 1, stM = 1, stS = 1, stBl = 1, stBr = 1;
 };
 

@@ -76,7 +76,8 @@ def add_page_numbers(pdf: Path, version: str):
     from pypdf import PdfReader, PdfWriter
     from reportlab.pdfgen import canvas
     reader = PdfReader(str(pdf)); writer = PdfWriter(); n = len(reader.pages)
-    for i, page in enumerate(reader.pages):
+    for i, src in enumerate(reader.pages):
+        page = writer.add_page(src)   # pypdf 7: only pages of a writer can be merged into
         if i > 0:
             w, h = float(page.mediabox.width), float(page.mediabox.height)
             buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(w, h))
@@ -84,7 +85,6 @@ def add_page_numbers(pdf: Path, version: str):
             c.drawCentredString(w / 2, 11, f"EasyAudio {version}  -  page {i + 1} / {n}")
             c.save(); buf.seek(0)
             page.merge_page(PdfReader(buf).pages[0])
-        writer.add_page(page)
     writer.add_metadata({"/Title": f"EasyAudio {version} - User Manual", "/Author": "EasyAudio contributors"})
     with open(pdf, "wb") as f:
         writer.write(f)
@@ -114,7 +114,7 @@ def main():
     body = body.replace("</head>", f"<style>{CSS}</style></head>", 1)
     tmp_html.write_text(body, encoding="utf-8")
     pdf = DOCS / "EasyAudio-Manual.pdf"
-    subprocess.run(["wkhtmltopdf", "--quiet", "--enable-local-file-access", "-s", "A4",
+    subprocess.run(["wkhtmltopdf", "--quiet", "--enable-local-file-access", "-s", "A4", "-B", "18mm",
                     "--footer-center", "EasyAudio " + version + "  -  page [page] / [topage]", "--footer-font-size", "8",
                     "--footer-spacing", "4", str(tmp_html), str(pdf)], check=True, cwd=DOCS)
     tmp_md.unlink(); tmp_html.unlink()

@@ -1,7 +1,7 @@
 ---
 title: "EasyAudio User Manual"
 subtitle: "Restoration and mastering plugin for AI-generated and codec-damaged audio"
-version: "1.0.3"
+version: "1.0.4"
 ---
 
 # 1. Overview
@@ -259,9 +259,40 @@ The detailed view of the same three band shapers plus the output clipper:
 | S/M | overall side vs. mid | very wide or out-of-phase mix |
 
 - **Stereo section** (switch **ON**): **MONO**, **BASS MONO** + **BASS MONO FREQ** + slope with **AUDITION**
-  (hear only what is made mono), **MID / SIDE VOLUME**, **WIDTH** 0-400 %, **BALANCE**.
+  (hear only what is made mono), **MID / SIDE VOLUME**, **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
+  BASS MONO FREQ and slope (section 12).
+- **WIDTH** changes only the room, not the pan positions (since 1.0.4) - see section 10.1.
 - **EQ MID / EQ SIDE:** a linear-phase EQ for mid or side - high pass, bell, low pass. Click a node on the
   spectrum to switch it on, drag to set it. Example: EQ SIDE, high pass at about 150 Hz keeps the bass centred.
+
+## 10.1 WIDTH: the room, not the stage
+
+A normal width control turns the whole side signal up or down. That moves every panned instrument too: wider pushes
+it outwards (a hard-panned one even appears in opposite phase on the other side), narrower pulls it to the centre.
+
+WIDTH splits the side signal into *panned sources* and *room* (reverb, decorrelated layers - the "ambience") and
+changes only the room. The stage stays where you mixed it, both above and below 100 %.
+
+| Measured with test signals at 48 kHz | WIDTH 200 % | A normal M/S width at 200 % |
+|---|---|---|
+| Source panned half left, no room | does not move | side +6 dB, moves outwards |
+| Fully diffuse signal | side about +4.5 dB | side +6 dB |
+| Mono sum (L + R) | unchanged | unchanged |
+
+Good to know:
+
+- The split works per frequency. Where a panned source and reverb overlap it is an estimate, so a small movement
+  can remain - far less than with a normal width control.
+- A dry mix has little room to work with, so WIDTH changes little. At 0 % it removes only the room; for true mono
+  use the **MONO** button.
+- 100 % is neutral, and the split adds no latency.
+- **LIVE** changes the whole side signal like a normal width control, because the analysis needs about 43 ms.
+- Projects saved before 1.0.4 with a changed WIDTH sound different now: their panned instruments return to the
+  mixed position, only the room is wider or narrower. SIDE VOLUME still changes the whole side signal.
+- Background: this WIDTH and the new LIVE bass-mono defaults are our conclusions from the Mid/Side discussion between
+  **Dan Worrall** ([Mid Side is Awesome](https://www.youtube.com/watch?v=98Mwt3hupx0)) and **AP Mastering** ([Is Dan Worrall wrong about Mid Side?](https://www.youtube.com/watch?v=Qa8rBjNN_0E)), YouTube,
+  December 2026: raising the side signal shifts pan positions, and a minimum-phase bass-mono filter turns the phase
+  of the side signal. Neither of them is affiliated with or endorses EasyAudio.
 
 # 11. Presets
 
@@ -277,6 +308,10 @@ The detailed view of the same three band shapers plus the output clipper:
 - **Normal mode:** about 157 ms at 48 kHz, constant; best quality (linear-phase filters, long analysis).
 - **LIVE:** about 16 ms; CLEAN uses a short analysis, filters become minimum phase. Use it while recording or
   playing, switch it off for mixing and rendering.
+- **BASS MONO in LIVE (since 1.0.4):** LIVE has its own frequency and slope, by default **60 Hz** and **12 dB/oct**
+  (normal mode: 120 Hz, 24 dB/oct); the two controls show the values of the active mode. The low-latency filter turns
+  the phase of the side signal above the split, which shifts panned instruments. A low split and a gentle slope keep
+  that small: at 200 Hz about 33 degrees instead of 106. Old projects saved with LIVE on keep their values.
 - **OS LIVE / OS RENDER:** oversampling for the saturation and resynthesis - **Off**, **Mid** (up to about 44 kHz
   bandwidth: 2x at 44.1/48 kHz, off from 88.2 kHz) and **HQ** (about 88 kHz: 4x at 48 kHz, 2x at 96 kHz).
   RENDER is used automatically when your DAW bounces offline.

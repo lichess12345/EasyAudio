@@ -60,7 +60,7 @@ void SpectralEngine::prepare (double sampleRate, int /*maxBlockSize*/, int numCh
     hop     = fftSize / 4;
     numBins = fftSize / 2 + 1;
 
-    fft = std::make_unique<juce::dsp::FFT> (fftOrder);
+    fft = std::make_unique<RealFft> (fftOrder);
 
     buildWindows();
 
@@ -274,7 +274,14 @@ void SpectralEngine::computeGains (const EngineParams& p)
     auto& hist = magHist[(size_t) histPos];
     std::copy (mag.begin(), mag.end(), hist.begin());
     histPos = (histPos + 1) % histLen;
-    for (size_t k = 0; k < nb; ++k)
+    size_t kt = 0;
+    for (; kt + 4 <= nb; kt += 4)   // four bins at once, same result as the scalar code below
+    {
+        simd::F4 x[histLen];
+        for (int h = 0; h < histLen; ++h) x[h] = simd::F4::load (&magHist[(size_t) h][kt]);
+        simd::median (x, histLen).store (&harm[kt]);
+    }
+    for (size_t k = kt; k < nb; ++k)
     {
         for (int h = 0; h < histLen; ++h) scratch[(size_t) h] = magHist[(size_t) h][k];
         std::nth_element (scratch.begin(), scratch.begin() + histLen / 2, scratch.begin() + histLen);
@@ -285,6 +292,12 @@ void SpectralEngine::computeGains (const EngineParams& p)
     constexpr int fr = 8;
     for (int k = 0; k < numBins; ++k)
     {
+        for (; k >= fr && k + 3 + fr < numBins; k += 4)
+        {
+            simd::F4 x[2 * fr + 1];
+            for (int j = 0; j <= 2 * fr; ++j) x[j] = simd::F4::load (&mag[(size_t) (k - fr + j)]);
+            simd::median (x, 2 * fr + 1).store (&perc[(size_t) k]);
+        }
         const int a = std::max (0, k - fr), b = std::min (numBins - 1, k + fr);
         const int len = b - a + 1;
         for (int j = 0; j < len; ++j) scratch[(size_t) j] = mag[(size_t) (a + j)];

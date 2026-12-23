@@ -59,6 +59,8 @@ void StereoTools::prepare (double sampleRate, int maxBlock, int firLength, int f
     mFir.prepare (firLen, firBlock, 1);
     sFir.prepare (firLen, firBlock, 1);
     M.assign ((size_t) std::max (16, maxBlock), 0.0f); S = M; dL = M; dR = M;
+    if (! liveMode) ambience.prepare (sr, firLen / 2, getLatency());   // same latency as the FIRs: nothing is added
+    stAmb = 0.0f;
     hasDesign = false; blocksSinceDesign = 1000;
     if (liveMode) redesignLive (designed);
     else          redesign (designed);
@@ -75,7 +77,19 @@ void StereoTools::redesign (const StereoParams& p)
     design (irs[0], sr, firLen, p.side, p, true);
     design (irs[1], sr, firLen, p.side, p, false);
     sFir.setIRs (irs);
+    updateAmbienceTone (p);
     designed = p; hasDesign = true; blocksSinceDesign = 0;
+}
+
+void StereoTools::updateAmbienceTone (const StereoParams& p)
+{
+    // same curve as the "high side" FIR: side EQ * air band * (1 - bass-mono low pass)
+    auto& t = ambience.tone();
+    for (int k = 0; k < (int) t.size(); ++k)
+    {
+        const double hz = ambience.binHz (k), lp = 1.0 / (1.0 + std::pow (hz / (double) p.monoHz, (double) p.slope));
+        t[(size_t) k] = (float) (p.side.magnitude (hz) * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * (1.0 - lp));
+    }
 }
 
 bool StereoTools::redesignLive (const StereoParams& p)
@@ -142,7 +156,11 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
     float y[PartitionedFir::maxIRs], z[PartitionedFir::maxIRs];
 
     float gLo = apply ? 1.0f - p.monoAmt : 1.0f, gHi = apply ? p.width : 1.0f;
-    if (apply && p.monoAll) gLo = gHi = 0.0f;
+    // Ambience: the side signal stays at 100 %, only its diffuse part is added (wider) or taken away (narrower)
+    float gAmb = 0.0f;
+    if (apply) { gAmb = p.width - 1.0f; gHi = 1.0f; }
+    if (apply && p.monoAll) gLo = gHi = gAmb = 0.0f;
+    const bool ambOn = stereo && (std::abs (gAmb) > 1.0e-4f || std::abs (stAmb) > 1.0e-4f);
     const float gM = apply ? std::pow (10.0f, p.midDb / 20.0f) : 1.0f, gS = apply ? std::pow (10.0f, p.sideDb / 20.0f) : 1.0f;
     const float bl = apply ? std::min (1.0f, 1.0f - p.balance) : 1.0f, br = apply ? std::min (1.0f, 1.0f + p.balance) : 1.0f;
     const bool listen = apply && p.audition;
@@ -161,10 +179,11 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
             const float l = L[i], r = stereo ? R[i] : l;
             mFir.push (0, 0.5f * (l + r), y);
             sFir.push (0, 0.5f * (l - r), z);
+            ambience.push (l, r, false);
         }
         std::copy (dL.begin(), dL.begin() + n, L);
         if (stereo) std::copy (dR.begin(), dR.begin() + n, R);
-        stLo = stHi = stM = stS = stBl = stBr = 1.0f;
+        stLo = stHi = stM = stS = stBl = stBr = 1.0f; stAmb = 0.0f;
         return;
     }
     for (int i = 0; i < n; ++i)
@@ -175,18 +194,19 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
         M[(size_t) i] = listen ? y[0] : y[0] + y[1];
         S[(size_t) i] = z[0];          // low side
         L[i] = z[1];                   // high side (temp)
+        dL[(size_t) i] = ambience.push (l, r, ambOn);   // room side (dL itself is only needed for the bypass path)
     }
     for (int i = 0; i < n; ++i)
     {
         const float t = (float) (i + 1) * inv;   // per-block ramps, no zipper noise
-        const float gl = stLo + t * (gLo - stLo), gh = stHi + t * (gHi - stHi);
+        const float gl = stLo + t * (gLo - stLo), gh = stHi + t * (gHi - stHi), ga = stAmb + t * (gAmb - stAmb);
         const float m  = (stM + t * (gM - stM)) * M[(size_t) i];
-        const float s  = (stS + t * (gS - stS)) * (gl * S[(size_t) i] + (listen ? 0.0f : gh * L[i]));
+        const float s  = (stS + t * (gS - stS)) * (gl * S[(size_t) i] + (listen ? 0.0f : gh * L[i] + ga * dL[(size_t) i]));
         const float a  = stBl + t * (bl - stBl), b = stBr + t * (br - stBr);
         L[i] = (m + s) * a;
         if (stereo) R[i] = (m - s) * b;
     }
-    stLo = gLo; stHi = gHi; stM = gM; stS = gS; stBl = bl; stBr = br;
+    stLo = gLo; stHi = gHi; stAmb = gAmb; stM = gM; stS = gS; stBl = bl; stBr = br;
 }
 
 } // namespace clarity

@@ -1391,9 +1391,10 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
         addAndMakeVisible (k.s); addAndMakeVisible (k.l);
         k.a = std::make_unique<SA> (proc.apvts, id, k.s);
     };
-    knob (width, ParamID::width, "WIDTH", "Stereo width above the bass-mono frequency (0 = mono, 100 % = unchanged, up to 400 %)");
+    knob (width, ParamID::width, "WIDTH", "Stereo width above the bass-mono frequency (100 % = unchanged, up to 400 %). Changes only the room (reverb, "
+          "diffuse layers): panned sources keep their place. For mono use the MONO button. LIVE changes the whole side signal.");
     knob (monoAmt, ParamID::monoAmt, "BASS MONO", "How much of the side signal below the frequency is removed (100 % = bass fully mono)");
-    knob (monoHz, ParamID::monoHz, "BASS MONO FREQ", "Bass-mono split frequency (20-300 Hz), linear phase");
+    knob (monoHz, ParamID::monoHz, "BASS MONO FREQ", "Bass-mono split frequency (20-300 Hz). Linear phase in normal mode; LIVE keeps its own value (default 60 Hz)");
     knob (balance, ParamID::balance, "BALANCE", "Left / right balance");
     knob (midVol, ParamID::midVol, "MID VOLUME", "Level of the mid (centre) signal");
     knob (sideVol, ParamID::sideVol, "SIDE VOLUME", "Level of the side (stereo) signal");
@@ -1409,9 +1410,9 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
     monoSlope.setColour (juce::ComboBox::backgroundColourId, ClarityColours::panel.brighter (0.05f));
     monoSlope.setColour (juce::ComboBox::outlineColourId, ClarityColours::panelLine);
     monoSlope.setColour (juce::ComboBox::textColourId, ClarityColours::text);
-    monoSlope.setTooltip ("Characteristic (slope) of the linear-phase bass-mono filter");
+    monoSlope.setTooltip ("Slope of the bass-mono filter. LIVE keeps its own value (default 12 dB/oct): its zero-latency filter turns the phase of panned sources, and a gentle slope keeps that small");
     addAndMakeVisible (monoSlope);
-    monoSlopeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, ParamID::monoSlope, monoSlope);
+    attachBassMono (proc.apvts.getRawParameterValue (ParamID::liveMode)->load() > 0.5f);
     for (auto* b : { &monoBtn, &auditionBtn }) { b->setClickingTogglesState (true); b->setComponentID ("block"); addAndMakeVisible (*b); }
     monoBtn.setTooltip ("Whole signal mono");
     auditionBtn.setTooltip ("Listen to the bass band only (below the bass-mono frequency)");
@@ -1430,6 +1431,16 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
     aiReset.onClick = [this] { aiIn.reset(); aiOut.reset(); proc.resetLoudness(); repaint(); };
     addAndMakeVisible (aiReset);
     setMouseCursor (juce::MouseCursor::CrosshairCursor);
+}
+
+void AnalyzerView::attachBassMono (bool live)
+{
+    if (bassMonoLive == (int) live) return;
+    bassMonoLive = (int) live;
+    monoHz.a.reset(); monoSlopeAtt.reset();   // detach first: attaching must not write one mode's value into the other
+    monoHz.a = std::make_unique<SA> (proc.apvts, live ? ParamID::monoHzLive : ParamID::monoHz, monoHz.s);
+    monoSlopeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (proc.apvts, live ? ParamID::monoSlopeLive : ParamID::monoSlope, monoSlope);
+    monoHz.l.setText (live ? "BASS MONO FREQ (LIVE)" : "BASS MONO FREQ", juce::dontSendNotification);
 }
 
 void AnalyzerView::resized()
@@ -1717,7 +1728,7 @@ void AnalyzerView::paint (juce::Graphics& g)
         auto sa = stereoArea.toFloat();
         g.setColour (bg.withAlpha (0.35f)); g.fillRoundedRectangle (sa, 6.0f);
         // bass-mono frequency marker on the spectrum
-        const float mh = proc.apvts.getRawParameterValue (ParamID::monoHz)->load();
+        const float mh = proc.currentStereo().monoHz;
         g.setColour (sideCol.withAlpha (0.5f));
         const float xm = xForHz (mh);
         for (float y = plot.getY(); y < plot.getBottom(); y += 6.0f) g.drawVerticalLine ((int) xm, y, y + 3.0f);
@@ -1760,6 +1771,7 @@ void AnalyzerView::paint (juce::Graphics& g)
 
 void AnalyzerView::refreshStereoState()
 {
+    attachBassMono (proc.apvts.getRawParameterValue (ParamID::liveMode)->load() > 0.5f);
     const bool on = proc.apvts.getRawParameterValue (ParamID::stereoOn)->load() > 0.5f;
     if (on == stereoShownOn) return;
     stereoShownOn = on;

@@ -214,6 +214,11 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::abMatch, 1 }, "A/B Match", false));
     // appended (EasyAudio 1.0.3): CLEAN hole fill, default 0 keeps every existing project and preset bit-identical
     add (ParamID::holeFill, "Hole Fill", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
+    // appended (EasyAudio 1.0.4): LIVE has its own bass-mono filter: its minimum-phase side filter turns the phase of panned sources, a lower
+    // corner and a gentler slope keep that small (the linear-phase normal mode has no such limit)
+    add (ParamID::monoHzLive, "Mono Freq (LIVE)", { 20.0f, 300.0f, 1.0f, 0.5f }, 60.0f, hz);
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::monoSlopeLive, 1 }, "Mono Slope (LIVE)",
+                 StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 0));
     return { p.begin(), p.end() };
 }
 
@@ -639,8 +644,9 @@ clarity::StereoParams ClarityAudioProcessor::currentStereo() const
 {
     auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
     clarity::StereoParams p;
-    p.monoHz = v (ParamID::monoHz);
-    const int sl = (int) v (ParamID::monoSlope);
+    const bool live = livePrepared.load();
+    p.monoHz = v (live ? ParamID::monoHzLive : ParamID::monoHz);
+    const int sl = (int) v (live ? ParamID::monoSlopeLive : ParamID::monoSlope);
     p.slope = sl == 0 ? 2 : (sl == 1 ? 4 : 8);
     p.monoAmt = v (ParamID::monoAmt); p.width = v (ParamID::width);
     p.monoAll = v (ParamID::monoAll) > 0.5f; p.audition = v (ParamID::audition) > 0.5f;
@@ -872,6 +878,13 @@ void ClarityAudioProcessor::migrateState (juce::ValueTree& tree)
             for (int b = 0; b < 3; ++b) { set (ParamID::sp (b, "TrAtk"), a); set (ParamID::sp (b, "TrSus"), su); }
         }
         set (ParamID::tsOn, 0.0f);
+    }
+    if (! param (ParamID::monoHzLive).isValid())        // saved before 1.0.4
+    {
+        // a state saved in LIVE keeps its bass-mono filter; everything else gets the new LIVE defaults
+        const bool live = get (ParamID::liveMode, 0.0f) > 0.5f;
+        set (ParamID::monoHzLive, live ? get (ParamID::monoHz, 120.0f) : 60.0f);
+        set (ParamID::monoSlopeLive, live ? get (ParamID::monoSlope, 1.0f) : 0.0f);
     }
 }
 

@@ -22,6 +22,7 @@
 //  function, tonality-dependent offset. Inaudible (masked) artifacts are left alone.
 // Ideas inspired by Deshimmer (MIT, TheApeMachine); implementation is original.
 
+#include "RealFft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <atomic>
@@ -103,7 +104,7 @@ private:
     int fftOrder = 11, fftSize = 2048, hop = 512, numBins = 1025;
     int numCh = 2;
 
-    std::unique_ptr<juce::dsp::FFT> fft;
+    std::unique_ptr<RealFft> fft;
     std::vector<float> anaWin, synWin;               // asymmetric pair, anaWin * synWin = Hann(synthLen) at the frame end
     int synthLen = 1024;                             // = latency
     float magNorm = 1.0f;                            // full-scale sine -> 0 dB with the analysis window

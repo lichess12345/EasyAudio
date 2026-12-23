@@ -392,6 +392,43 @@ int main()
                      recDb, dRem, recDb < -80 ? "OK" : "FAIL");
         fails += recDb < -80 ? 0 : 1;
     }
+    {   // [7] RealFft against juce::dsp::FFT, every size the plugin uses
+        double errF = 0, errI = 0;
+        for (int order = 5; order <= 15; ++order)
+        {
+            const size_t n = (size_t) 1 << order;
+            juce::dsp::FFT ref (order); clarity::RealFft fast (order);
+            std::vector<float> x (2 * n, 0.0f);
+            for (size_t i = 0; i < n; ++i) x[i] = nd (rng);
+            auto a = x, b = x;
+            ref.performRealOnlyForwardTransform (a.data(), true); fast.performRealOnlyForwardTransform (b.data());
+            double peak = 0, e = 0;
+            for (size_t i = 0; i < n + 2; ++i) { peak = std::max (peak, (double) std::abs (a[i])); e = std::max (e, (double) std::abs (a[i] - b[i])); }
+            errF = std::max (errF, e / peak);
+            fast.performRealOnlyInverseTransform (b.data());
+            for (size_t i = 0; i < n; ++i) errI = std::max (errI, (double) std::abs (b[i] - x[i]));
+        }
+        const bool ok = errF < 1e-6 && errI < 5e-6;
+        std::printf ("[7]  RealFft vs. JUCE, 32..32768 points: max rel. error %.1e, round trip %.1e  %s\n", errF, errI, ok ? "OK" : "FAIL");
+        fails += ok ? 0 : 1;
+    }
+    {   // [8] SIMD median = sorting, bit for bit
+        bool ok = true;
+        for (int n = 1; n <= 31; n += 2)
+            for (int r = 0; r < 200; ++r)
+            {
+                clarity::simd::F4 v[32]; std::vector<float> lane[4];
+                for (int i = 0; i < n; ++i)
+                {
+                    float t[4]; for (int l = 0; l < 4; ++l) { t[l] = std::round (nd (rng) * 4.0f); lane[l].push_back (t[l]); }   // with ties
+                    v[i] = clarity::simd::F4::load (t);
+                }
+                float m[4]; clarity::simd::median (v, n).store (m);
+                for (int l = 0; l < 4; ++l) { std::sort (lane[l].begin(), lane[l].end()); ok = ok && m[l] == lane[l][(size_t) n / 2]; }
+            }
+        std::printf ("[8]  SIMD median = sorted median  %s\n", ok ? "OK" : "FAIL");
+        fails += ok ? 0 : 1;
+    }
     std::printf (fails == 0 ? "ALL TESTS PASSED\n" : "%d TEST(S) FAILED\n", fails);
     return fails;
 }

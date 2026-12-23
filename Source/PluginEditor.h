@@ -121,6 +121,8 @@ private:
     juce::ComboBox monoSlope; std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> monoSlopeAtt;
     juce::TextButton monoBtn { "MONO" }, auditionBtn { "AUDITION" }, stereoOnBtn { "ON" };
     std::unique_ptr<BA> monoAtt, audAtt, stereoOnAtt;
+    void attachBassMono (bool live);                        // LIVE has its own bass-mono frequency and slope
+    int  bassMonoLive = -1;
     bool stereoShownOn = true;
     void refreshStereoState();
     juce::Rectangle<int> stereoArea;

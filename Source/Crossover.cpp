@@ -13,7 +13,7 @@ void PartitionedFir::prepare (int irLength, int blockSize, int numChannels)
     N = std::max (B, irLength);
     P = (N + B - 1) / B;
     int order = 0; while ((1 << order) < 2 * B) ++order;
-    fft = std::make_unique<juce::dsp::FFT> (order);
+    fft = std::make_unique<RealFft> (order);
     const auto nb = (size_t) B + 1;
     for (auto& g : H)
         for (auto& ir : g) { ir.resize ((size_t) P); for (auto& sp : ir) sp.assign (nb); }
@@ -22,12 +22,12 @@ void PartitionedFir::prepare (int irLength, int blockSize, int numChannels)
     for (auto& c : chans)
     {
         c.in.assign ((size_t) (2 * B), 0.0f);
-        c.work.assign ((size_t) (4 * B), 0.0f);
+        c.work.assign ((size_t) (2 * B), 0.0f);
         c.fdl.resize ((size_t) P); for (auto& sp : c.fdl) sp.assign (nb);
         for (auto& o : c.out) o.assign ((size_t) B, 0.0f);
     }
     acc.assign (nb); acc2.assign (nb);
-    tmp.assign ((size_t) (4 * B), 0.0f);
+    tmp.assign ((size_t) (2 * B), 0.0f);
 }
 
 void PartitionedFir::reset()
@@ -41,11 +41,6 @@ void PartitionedFir::reset()
     }
 }
 
-void PartitionedFir::toSpec (const float* x, Spec& dst) const noexcept
-{
-    for (int k = 0; k <= B; ++k) { dst.re[(size_t) k] = x[2 * k]; dst.im[(size_t) k] = x[2 * k + 1]; }
-}
-
 void PartitionedFir::spectra (const std::vector<float>& ir, std::vector<Spec>& dst)
 {
     for (int p = 0; p < P; ++p)
@@ -56,8 +51,7 @@ void PartitionedFir::spectra (const std::vector<float>& ir, std::vector<Spec>& d
             const int k = p * B + i;
             tmp[(size_t) i] = k < (int) ir.size() ? ir[(size_t) k] : 0.0f;
         }
-        fft->performRealOnlyForwardTransform (tmp.data(), true);
-        toSpec (tmp.data(), dst[(size_t) p]);
+        fft->forward (tmp.data(), dst[(size_t) p].re.data(), dst[(size_t) p].im.data());
     }
 }
 
@@ -96,19 +90,14 @@ void PartitionedFir::convolve (const Chan& c, const std::vector<Spec>& Hj, Spec&
 
 void PartitionedFir::inverse (const Spec& src, float* outB) noexcept
 {
-    for (int k = 0; k <= B; ++k) { tmp[(size_t) (2 * k)] = src.re[(size_t) k]; tmp[(size_t) (2 * k + 1)] = src.im[(size_t) k]; }
-    std::fill (tmp.begin() + 2 * (B + 1), tmp.end(), 0.0f);
-    fft->performRealOnlyInverseTransform (tmp.data());
+    fft->inverse (src.re.data(), src.im.data(), tmp.data());
     std::copy (tmp.begin() + B, tmp.begin() + 2 * B, outB);    // valid (non-aliased) half
 }
 
 void PartitionedFir::compute (Chan& c) noexcept
 {
     // frame = previous block + new block -> spectrum into the frequency-domain delay line
-    std::copy (c.in.begin(), c.in.end(), c.work.begin());
-    std::fill (c.work.begin() + 2 * B, c.work.end(), 0.0f);
-    fft->performRealOnlyForwardTransform (c.work.data(), true);
-    toSpec (c.work.data(), c.fdl[(size_t) c.pos]);
+    fft->forward (c.in.data(), c.fdl[(size_t) c.pos].re.data(), c.fdl[(size_t) c.pos].im.data());
     std::copy (c.in.begin() + B, c.in.end(), c.in.begin());                 // keep the newest block
 
     const int newSlot = gen & 1, oldSlot = c.gen & 1;
@@ -143,7 +132,7 @@ void BandSplitter::designFromMagnitude (std::vector<float>& h, double sr, int N,
     // zero-phase magnitude on a dense grid -> centred impulse -> Hann window (short, symmetric ringing)
     const int M = juce::nextPowerOfTwo (4 * N);
     int fo = 0; while ((1 << fo) < M) ++fo;
-    juce::dsp::FFT f (fo);
+    RealFft f (fo);
     std::vector<float> buf ((size_t) (2 * M), 0.0f);
     for (int k = 0; k <= M / 2; ++k)
         buf[(size_t) (2 * k)] = (float) mag ((double) k * sr / (double) M);
@@ -167,7 +156,7 @@ void BandSplitter::designMinPhaseFromMagnitude (std::vector<float>& h, double sr
     // part  4) exp of the spectrum -> minimum-phase spectrum  5) impulse response, short fade-out
     const int M = juce::nextPowerOfTwo (8 * N);
     int fo = 0; while ((1 << fo) < M) ++fo;
-    juce::dsp::FFT f (fo);
+    RealFft f (fo);
     std::vector<float> buf ((size_t) (2 * M), 0.0f);
     for (int k = 0; k <= M / 2; ++k)
         buf[(size_t) (2 * k)] = (float) std::log (std::max (1e-9, mag ((double) k * sr / (double) M)));
@@ -197,7 +186,7 @@ void BandSplitter::designFromResponse (std::vector<float>& h, double sr, int N, 
 {
     const int M = juce::nextPowerOfTwo (8 * N);
     int fo = 0; while ((1 << fo) < M) ++fo;
-    juce::dsp::FFT f (fo);
+    RealFft f (fo);
     std::vector<float> buf ((size_t) (2 * M), 0.0f);
     for (int k = 0; k <= M / 2; ++k)
     {
