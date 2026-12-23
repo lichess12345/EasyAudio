@@ -6,6 +6,8 @@ a tri-band waveshaper/clipper and Utility-style stereo tools with a linear-phase
 
 **User manual (PDF): [docs/EasyAudio-Manual.pdf](docs/EasyAudio-Manual.pdf)** - also in every release zip (`Manual/`, with all screenshots). Source: [docs/MANUAL.md](docs/MANUAL.md), all parameters: [docs/PARAMETERS.md](docs/PARAMETERS.md).
 
+**Prefer fewer controls?** [EasyAudio Lite](https://github.com/lichess12345/EasyAudio/releases/tag/easyaudio-lite-v1.0.0) is a separate plugin with a simpler window (branch [`lite`](https://github.com/lichess12345/EasyAudio/tree/lite)). Both can be installed side by side.
+
 Built with JUCE 8 (C++17), CMake. VST3 + CLAP + Standalone for Windows, macOS and Linux. Latency 156.8 ms (LIVE mode 15.9 ms) at 48 kHz.
 
 > Made by a musician together with an AI coding agent. Published so that other humans **and agents** don't have to
