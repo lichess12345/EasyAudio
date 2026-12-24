@@ -16,12 +16,12 @@ public:
 
     void prepare (double stepsPerSecond, float ms = normalMs) noexcept
     {
-        k = 1.0f - (float) std::exp (-1000.0 / ((double) ms * stepsPerSecond));
+        k = 1.0 - std::exp (-1000.0 / ((double) ms * stepsPerSecond));
         fresh = true;                         // the first setting is taken over at once
     }
     void jumpTo (float v) noexcept { first = value = v; fresh = false; }
-    bool isAt (float target) const noexcept { return value == target && first == target; }
-    float get() const noexcept { return value; }
+    bool isAt (float target) const noexcept { return value == (double) target && first == (double) target; }
+    float get() const noexcept { return (float) value; }
 
     float step (float target) noexcept
     {
@@ -30,12 +30,13 @@ public:
         first += k * (target - first);
         value += k * (first - value);
         if (std::abs (target - value) < arrived && std::abs (target - first) < arrived) first = value = target;
-        return value;
+        return (float) value;
     }
 
 private:
-    static constexpr float arrived = 2.0e-5f;
-    float k = 1.0f, first = 0.0f, value = 0.0f;
+    // double: in float the steps round to zero just before the setting, so it would never arrive (worse at high sample rates)
+    static constexpr double arrived = 2.0e-5;
+    double k = 1.0, first = 0.0, value = 0.0;
     bool fresh = true;
 };
 

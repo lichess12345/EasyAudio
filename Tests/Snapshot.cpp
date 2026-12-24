@@ -57,6 +57,17 @@ static int procTest()
     }
     run ([&] (auto& p) { setP (p, ParamID::bypass, 1); }, 1000, o, lat);
     double e = errVsDelayed (o, lat, 1000); std::printf ("bypass: latency %d samples (%.1f ms), max err %.2e %s\n", lat, lat / sr * 1000, e, e < 1e-6 ? "OK" : "FAIL"); fails += e < 1e-6 ? 0 : 1;
+    {   // a glided control must arrive at exactly its setting, at every sample rate and within 200 ms (otherwise bypass is never bit-exact)
+        bool ok = true;
+        for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+            for (float to : { 1.0f, 0.0f, 4.0f, 0.001f })
+            {
+                clarity::Glide g; g.prepare (rate); g.jumpTo (0.5f);
+                for (int i = 0; i < (int) (0.2 * rate); ++i) g.step (to);
+                ok = ok && g.isAt (to) && g.get() == to;
+            }
+        std::printf ("glide arrives exactly at 44.1 ... 192 kHz %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+    }
     {   // 1.0.2 level-matched A/B (Bypass + MATCH): default off = bit-exact, matched loudness, no clicks
         auto signal = [&] (long long i, int ch) {   // deterministic "music": 2 tones + noise, stereo
             uint32_t h = (uint32_t) (i * 2654435761u) ^ (uint32_t) (ch * 0x9E3779B9u); h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
@@ -454,7 +465,7 @@ static int windowTest()
     open ("tabMotion");
     check ("new project: no old controls", ! find ("updateSound")->isVisible() && ! slider (ParamID::bLevel (1))->isVisible() && ! slider (ParamID::midVol)->isVisible()
            && ! slider (ParamID::sideVol)->isVisible());
-    check ("Mix is on the front, not in ADVANCED", slider (ParamID::mix)->isShowing() || slider (ParamID::mix)->isVisible());
+    check ("Wet is on the front, Clean Mix is folded away in ADVANCED", slider (ParamID::wet)->isVisible() && ! slider (ParamID::mix)->isVisible());
     applySettings (proc, { "enhMode=0", "earModel=0", "midVolume=-3", "sideVolume=2", ParamID::bLevel (1) + "=2" });
     wait();
     check ("1.0 project: MOTION level and update button appear", find ("updateSound")->isVisible() && slider (ParamID::bLevel (1))->isVisible());
