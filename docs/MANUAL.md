@@ -89,8 +89,8 @@ Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOT
 | Section | Controls |
 |---|---|
 | LISTEN | **Bypass** (whole plugin), **Delta** (hear only what CLEAN removes). The two exclude each other. **MATCH**: level-matched A/B - Bypass plays the original at the loudness of the processed sound; the header shows the applied offset (e.g. *A/B +1.8 dB*). |
-| CLEAN | **Strength** (how much CLEAN removes), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers). |
-| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Transient** (protection of broadband onsets), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Bright** (gives back brightness that strong cleaning takes away: high shelf above 6 kHz, -6 to +6 dB), **Masking** (only remove what is audible), **Hole Fill**, **Mix**. |
+| CLEAN | **Strength** (how much CLEAN removes), **Mix** (parallel cleaning: blends the original back in, exactly in time), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers). |
+| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Keep Punch** (protects the attack of drums, section 6.2), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Bright** (gives back brightness that strong cleaning takes away: high shelf above 6 kHz, -6 to +6 dB), **Masking** (only remove what is audible), **Hole Fill**. |
 | DE-CLICK | Switch; when on: **Amount**, **Sensitivity** and how many clicks were fixed. |
 | VOLUME | **In / Out**. **AUTO GAIN** takes out the level change made by the processing. **LINK** moves Out the opposite way when you turn In (and vice versa): drive the plugin harder without getting louder. Automation and presets are never changed by LINK. |
 
@@ -158,6 +158,19 @@ sound gets a hollow, "watery" or gurgling quality (the classic *musical noise* o
 **20-40 %** and listen to sustained notes and reverb tails - they should sound full again, without the shimmer
 coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill has almost nothing to do.
 
+## 6.2 Keep Punch and Mix: drums stay drums
+
+Cleaning works on everything that stands out, and the attack of a kick or snare stands out a lot. **Keep Punch** listens
+for sudden level rises between 40 Hz and 6 kHz. At such a hit CLEAN opens for about 50 ms and then closes again, so the
+attack passes and the sound between the hits is still cleaned. Hi-hats do not open it, because shimmer sits in the same range.
+
+- **0.50** (default): keeps most of the attack. **1.00**: the attack passes almost untouched. **0**: off.
+- Measured on two finished tracks at default settings, 500 Hz - 2 kHz during the kick: the loss went from 3.4 to 1.6 dB and from
+  1.3 to 0.5 dB. The bass itself (20-150 Hz) loses only about 0.1 dB.
+
+**Mix** blends the untouched original back in. Both paths have the same delay, so nothing is smeared or cancelled.
+Lower Mix when the whole result sounds too thin; use Keep Punch when only the drums suffer.
+
 # 7. RESYNTH (strip below every tab)
 
 One row, one pattern: the **knob** sets *how much* is added, the **field below it** sets *where* (drag sideways or
@@ -194,7 +207,7 @@ click uses the sound of this version (Low / Mid / High as described above and th
 Color and the fields below Low, Mid and High are grey.
 
 A few controls of 1.0 did the same job twice and are gone: the band **Level** of MOTION (use OUTPUT in SHAPER), **MID
-VOLUME** (use SIDE VOLUME and Out), **ADD 2ND / ADD 3RD** (use Low / Mid / High) and the saturation curve *Linear* (use
+VOLUME** (use Out), **SIDE VOLUME** (use WIDTH), **ADD 2ND / ADD 3RD** (use Low / Mid / High) and the saturation curve *Linear* (use
 OUTPUT). If a project uses one of them, it appears in its old place and works as before.
 
 # 8. MOTION tab
@@ -300,7 +313,7 @@ when one of them differs from the default.
 | S/M | overall side vs. mid | very wide or out-of-phase mix |
 
 - **Stereo section** (switch **STEREO**): **MONO**, **BASS MONO** + **BASS MONO FREQ** + slope with **AUDITION**
-  (hear only what is made mono), **SIDE VOLUME**, **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
+  (hear only what is made mono), **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
   BASS MONO FREQ and slope (section 12).
 - **WIDTH** changes only the room, not the pan positions - see section 10.1.
 - **EQ MID / EQ SIDE:** a linear-phase EQ for mid or side - high pass, bell, low pass. Click a node on the
@@ -328,7 +341,6 @@ Good to know:
   use the **MONO** button.
 - 100 % is neutral, and the split adds no latency.
 - **LIVE** changes the whole side signal like a normal width control, because the analysis needs about 43 ms.
-- SIDE VOLUME still changes the whole side signal.
 - Background: this WIDTH and the new LIVE bass-mono defaults are our conclusions from the Mid/Side discussion between
   **Dan Worrall** ([Mid Side is Awesome](https://www.youtube.com/watch?v=98Mwt3hupx0)) and **AP Mastering** ([Is Dan Worrall wrong about Mid Side?](https://www.youtube.com/watch?v=Qa8rBjNN_0E)), YouTube,
   December 2026: raising the side signal shifts pan positions, and a minimum-phase bass-mono filter turns the phase
@@ -370,6 +382,7 @@ Good to know:
 # 13. Tips and troubleshooting
 
 - **Too much removed?** Lower Strength, raise Mask Knee, turn Masking on, or lower the WEIGHT curve in that range.
+- **Kick or snare lost its punch?** Raise **Keep Punch** (ADVANCED) or lower **Mix** to 50-70 %.
 - **Cleaned sound hollow, watery or gurgling?** Raise **Hole Fill** (20-40 %) instead of lowering Strength.
 - **Always check with Delta** - if you hear music in Delta, it is too much.
 - **Louder is not better:** AUTO GAIN keeps the output at the input loudness, and **MATCH** (next to Bypass) makes
