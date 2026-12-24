@@ -544,6 +544,7 @@ int main (int argc, char** argv)
         proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
         proc.setCurrentProgram (juce::String (argv[4]).getIntValue());
         applySettings (proc, juce::StringArray (argv + 5, std::max (0, argc - 5)));
+        proc.prepareToPlay (sr, bs);   // liveMode only takes effect here (in a host the message loop does this)
         juce::MemoryBlock in; juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]).loadFileAsData (in);
         const auto* x = static_cast<const float*> (in.getData());
         const int frames = (int) (in.getSize() / (2 * sizeof (float))), latency = proc.getLatencySamples();

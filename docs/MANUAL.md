@@ -162,7 +162,8 @@ coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill
 
 Cleaning works on everything that stands out, and the attack of a kick or snare stands out a lot. **Keep Punch** listens
 for sudden level rises between 40 Hz and 6 kHz. At such a hit it splits every frequency into what was already there and
-what the hit adds: the new part passes for about 30 ms, the old part (whistles, resonances, shimmer) is still cleaned. Hi-hats do not open it, because shimmer sits in the same range.
+what the hit adds: the new part passes for about 30 ms, the old part (whistles, resonances, shimmer) is still cleaned. Hi-hats do not
+open it, because shimmer sits in the same range.
 
 - **0.75** (default): most of the attack passes. **1.00**: the attack is almost untouched. **0**: off.
 - Measured with drums over a bed with a 1.45 kHz whistle and shimmer (level of the drum attack that is lost, first 40 ms):
@@ -173,6 +174,8 @@ what the hit adds: the new part passes for about 30 ms, the old part (whistles, 
 | 2-6 kHz | -2.0 dB | -0.4 dB |
 | 6-14 kHz | -5.3 dB | -0.8 dB |
 
+- On two finished tracks, where the hit sits on top of dense music, the loss at 1-2 kHz went from 4.4 to 2.8 dB and from 1.3 to 0.7 dB.
+  What remains is mostly the cleaning of the music underneath. LIVE mode protects a little less.
 - 100-250 ms after a hit the whistle stays cleaned by 6.9 dB (the same as with Keep Punch 0), the shimmer range by 10.6 instead of 11.5 dB.
 
 **Mix** blends the untouched original back in. Both paths have the same delay, so nothing is smeared or cancelled.
