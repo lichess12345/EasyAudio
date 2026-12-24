@@ -10,16 +10,17 @@ constexpr int listenY = 10, cleanY = 76, volumeY = 602;  // top of each section
 
 struct Entry { const char* id; const char* name; const char* tip; };
 
-const Entry basicEntries[3] {
+const Entry basicEntries[4] {
+    { ParamID::mix, "Mix", "Parallel cleaning: blends the original back in, in time with the cleaned sound. Lower it when drums lose weight." },
     { ParamID::detail, "Detail", "Sensitivity to fast fluctuations: higher also cleans short, small artifacts." },
     { ParamID::attack, "Attack", "How fast the cleaning reacts." },
     { ParamID::release, "Release", "How fast the cleaning lets go again." } };
 
-const Entry advancedEntries[12] {
+const Entry advancedEntries[11] {
     { ParamID::harmonic, "HPSS Harmonic", "How strictly steady tones are protected." },
     { ParamID::percussive, "HPSS Percussive", "How strictly hits are protected." },
     { ParamID::knee, "Mask Knee", "How softly the reduction sets in. Higher keeps more of the music." },
-    { ParamID::transient, "Transient", "Protects the start of hits and syllables." },
+    { ParamID::transient, "Keep Punch", "Punch protection: lets the first moment of kicks, snares and other hits through uncleaned. 0 % = off." },
     { ParamID::resDepth, "Res Depth", "How far ringing resonances are lowered." },
     { ParamID::resSel, "Selectivity", "How narrow a resonance must be." },
     { ParamID::resThr, "Res Threshold", "How far a resonance must stand out." },
@@ -29,8 +30,7 @@ const Entry advancedEntries[12] {
       "0 % = clean everything (classic), 100 % = leave masked artifacts alone (more natural, less removal)." },
     { ParamID::holeFill, "Hole Fill", "Puts a little soft noise with the music's own tone back where CLEAN cuts deep, "
       "so strong cleaning leaves no holes or watery 'musical noise'. It never adds more than a fraction "
-      "of what was removed. 0 % = off. Start around 20-40 % with strong settings." },
-    { ParamID::mix, "Mix", "Dry / wet of CLEAN." } };
+      "of what was removed. 0 % = off. Start around 20-40 % with strong settings." } };
 }
 
 SidePanel::SidePanel (ClarityAudioProcessor& p) : proc (p), declick (p)
@@ -174,11 +174,11 @@ void SidePanel::layoutClean()
     if (open) strength.placeRow (r.removeFromTop (24), labelWidth);
     else
     {
-        auto big = r.removeFromTop (224);
+        auto big = r.removeFromTop (208);
         strength.label.setBounds (big.removeFromTop (16));
-        strength.slider.setBounds (big.withSizeKeepingCentre (190, 200));
+        strength.slider.setBounds (big.withSizeKeepingCentre (180, 190));
     }
-    for (auto& c : basic) c.placeRow (r.removeFromTop (open ? 24 : 34), labelWidth);
+    for (auto& c : basic) c.placeRow (r.removeFromTop (open ? 24 : 32), labelWidth);
     r.removeFromTop (open ? 4 : 12);
     advancedFold.setBounds (r.removeFromTop (26));
     for (auto& c : advanced)

@@ -153,6 +153,7 @@ void SpectralEngine::reset()
     for (auto& v : fillEnv) std::fill (v.begin(), v.end(), 0.0f);
     for (auto& v : fillRem) std::fill (v.begin(), v.end(), 0.0f);
     fillActive = false; rngState = 0x9E3779B9u;
+    zoneDb.fill (-120.0f); hit = 0.0f;
     fifoPos = 0; hopCounter = 0; histPos = 0;
 }
 
@@ -283,6 +284,41 @@ void SpectralEngine::processFrame (const EngineParams& p)
     }
 }
 
+// Compares the level of each zone with its own recent average. Zones are wide, so shimmer (many small, independent
+// movements) hardly moves them, while a kick, snare or pluck lifts at least one of them by several dB.
+// Nothing above 6 kHz counts as a hit: hi-hats would keep the highs open and the shimmer in.
+float SpectralEngine::hitProtection (float amount)
+{
+    static constexpr std::array<float, numZones + 1> edgeHz { 40.0f, 150.0f, 600.0f, 2000.0f, 6000.0f };
+    constexpr float averageSec = 0.08f, holdSec = 0.05f;   // average before a hit, fade of the protection after it
+    constexpr float startDb = 2.0f, fullDb = 6.0f;         // rise where the protection starts / is complete
+    const float hopSec = (float) hop / (float) sr;
+    const float average = std::exp (-hopSec / averageSec);
+
+    float loudest = -120.0f;
+    std::array<float, numZones> now {};
+    for (size_t z = 0; z < numZones; ++z)
+    {
+        const auto first = (size_t) std::ceil (edgeHz[z] / binHz[1]);
+        const auto last = std::min ((size_t) numBins, (size_t) std::ceil (edgeHz[z + 1] / binHz[1]));
+        float power = 1e-12f;
+        for (size_t k = first; k < last; ++k) power += mag[k] * mag[k];
+        now[z] = 10.0f * std::log10 (power);
+        loudest = std::max (loudest, now[z]);
+    }
+
+    float strongest = 0.0f;
+    for (size_t z = 0; z < numZones; ++z)
+    {
+        if (now[z] > loudest - 40.0f && now[z] > -80.0f)   // ignore zones that are (nearly) empty
+            strongest = std::max (strongest, clamp01 ((now[z] - zoneDb[z] - startDb) / (fullDb - startDb)));
+        zoneDb[z] = now[z] + average * (zoneDb[z] - now[z]);
+    }
+    hit = std::max (strongest, hit * std::exp (-hopSec / holdSec));
+    const float open = 1.0f - clamp01 (amount);
+    return hit * (1.0f - open * open);
+}
+
 void SpectralEngine::computeGains (const EngineParams& p)
 {
     const float hopSec = (float) hop / (float) sr;
@@ -341,7 +377,8 @@ void SpectralEngine::computeGains (const EngineParams& p)
     for (size_t k = 0; k < nb; ++k)
         if (binHz[k] > 200.0f && magDb[k] > -80.0f) { fluxSum += std::max (0.0f, magDb[k] - prevMagDb[k]); ++fluxN; }
     const float frameFlux = fluxN > 0 ? fluxSum / (float) fluxN : 0.0f;
-    const float onset = clamp01 ((frameFlux - 2.0f) / 6.0f) * clamp01 (p.transient);
+    const float onset = p.erbModel ? 0.0f : clamp01 ((frameFlux - 2.0f) / 6.0f) * clamp01 (p.transient);   // 1.0: artifact part only
+    const float keepHit = p.erbModel ? 1.0f - hitProtection (p.transient) : 1.0f;                           // 1.1: the whole mask
 
     // level gates relative to the loudest bin (quiet HF content of real masters sits far below -80 dBFS/bin)
     float frameMax = -140.0f;
@@ -421,7 +458,7 @@ void SpectralEngine::computeGains (const EngineParams& p)
     {
         const float r0 = redSmooth[(size_t) std::max (0, k - 1)];
         const float r2 = redSmooth[(size_t) std::min (numBins - 1, k + 1)];
-        const float r  = 0.25f * r0 + 0.5f * redSmooth[(size_t) k] + 0.25f * r2;
+        const float r  = keepHit * (0.25f * r0 + 0.5f * redSmooth[(size_t) k] + 0.25f * r2);
         const float shelf = p.brightDb * smoothstep (4000.0f, 10000.0f, binHz[(size_t) k]);
         gains[(size_t) k] = dbToGain (shelf - r);
         redDb[(size_t) k] = r;

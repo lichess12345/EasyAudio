@@ -36,9 +36,9 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
     knob (monoAmt, ParamID::monoAmt, "BASS MONO", "How much of the side signal below the frequency is removed (100 % = bass fully mono)");
     knob (monoHz, ParamID::monoHz, "BASS MONO FREQ", "Bass-mono split frequency (20-300 Hz). Linear phase in normal mode; LIVE keeps its own value (default 60 Hz)");
     knob (balance, ParamID::balance, "BALANCE", "Left / right balance");
-    knob (midVol, ParamID::midVol, "MID VOLUME", "Level of the mid (centre) signal, used by this project. For new work use SIDE VOLUME and Out.");
-    midVol.setVisible (false);
-    knob (sideVol, ParamID::sideVol, "SIDE VOLUME", "Level of the side (stereo) signal: how loud the width is against the centre");
+    knob (midVol, ParamID::midVol, "MID VOLUME", "Level of the mid (centre) signal, used by this project. For new work use WIDTH and Out.");
+    knob (sideVol, ParamID::sideVol, "SIDE VOLUME", "Level of the whole side (stereo) signal, used by this project. For new work use WIDTH.");
+    for (auto* c : { &midVol, &sideVol }) c->setVisible (false);
     for (auto* b : { &eqMidBtn, &eqSideBtn })
     {
         b->setClickingTogglesState (true); b->setRadioGroupId (91); b->setComponentID ("block"); addAndMakeVisible (*b);
@@ -99,8 +99,8 @@ void AnalyzerView::resized()
         button (eqMidBtn, left2.removeFromLeft (leftWidth / 2)); button (eqSideBtn, left2);
         button (monoSlope, row1.removeFromRight (104).translated (6, 0));
         place (monoAmt, row1.removeFromLeft (row1.getWidth() / 2).withTrimmedRight (6)); place (monoHz, row1.withTrimmedRight (6));
-        std::vector<Control*> levels { &sideVol, &width, &balance };
-        if (midVol.slider.isVisible()) levels.insert (levels.begin(), &midVol);
+        std::vector<Control*> levels;
+        for (auto* c : { &midVol, &sideVol, &width, &balance }) if (c->slider.isVisible()) levels.push_back (c);
         const int cellWidth = row2.getWidth() / (int) levels.size();
         for (auto* c : levels) place (*c, row2.removeFromLeft (cellWidth).withTrimmedRight (6));
     }
@@ -389,11 +389,15 @@ void AnalyzerView::refreshStereoState()
     for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &audition, (juce::Component*) &monoSlope,
                                 (juce::Component*) &eqMidBtn, (juce::Component*) &eqSideBtn }) setActive (*c, stereoActive);
     for (auto* c : { &width, &monoAmt, &monoHz, &balance, &midVol, &sideVol }) c->setActive (stereoActive);
-    if (const bool show = neededByOldProject (proc.apvts, ParamID::midVol, midVol); show != midVol.slider.isVisible())
+    auto showIfUsed = [this] (Control& c, const char* id)
     {
-        midVol.setVisible (show);
+        const bool show = neededByOldProject (proc.apvts, id, c);
+        if (show == c.slider.isVisible()) return;
+        c.setVisible (show);
         resized();
-    }
+    };
+    showIfUsed (midVol, ParamID::midVol);
+    showIfUsed (sideVol, ParamID::sideVol);
 }
 
 float AnalyzerView::yForGain (float db) const { return plot.getCentreY() - db / 18.0f * plot.getHeight() * 0.42f; }

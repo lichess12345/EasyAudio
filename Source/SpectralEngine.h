@@ -16,6 +16,8 @@
 //  noise with the input's spectral envelope (1 ERB (1.0 model: 1/6 octave) and ~80 ms smoothed) and a random phase
 //  rotation is added back, so strong cleaning leaves no "holes" (musical-noise gurgle). The fill
 //  energy is capped at -12 dB of the (smoothed) removed energy per bin; 0 = not computed at all.
+//  Punch protection (EngineParams::transient, Lite 1.1): a sudden level rise in one of four zones (40 Hz - 6 kHz) is a hit.
+//  For its first ~50 ms the whole mask opens (both parts), so drums keep their attack.
 //  Optional masking (EngineParams::masking): the artifact reduction is limited to artifacts that
 //  stick out of the masking threshold of the wanted (harmonic + percussive) signal, after the
 //  Johnston model as used in noise-repellent / libspecbleach, on 1-ERB bands with rounded-exponential filters; 1.0 model: 1-Bark bands, Schroeder spreading
@@ -41,7 +43,7 @@ struct EngineParams
     float harmonicMargin   = 2.0f; // 1..5 HPSS margin
     float percussiveMargin = 2.0f; // 1..5
     float kneeDb        = 3.0f;   // 0..12 soft knee of reduction onset
-    float transient     = 0.5f;   // 0..1 protect broadband onsets
+    float transient     = 0.5f;   // 0..1 keeps the attack of hits (0.5 = 75 %)
     float resDepth      = 0.5f;   // 0..1
     float resSelectivity= 0.5f;   // 0..1 (higher = only narrow peaks)
     float resThresholdDb= 3.0f;   // 0..12
@@ -94,6 +96,7 @@ private:
     void buildWindows();
     void processFrame (const EngineParams& p);
     void computeGains (const EngineParams& p);
+    float hitProtection (float amount);          // 0 = clean as set .. 1 = leave this frame alone
     void computeAudibility (float mH2, float mP2, const EarModel& e);   // fills `audible` (0 = masked .. 1 = clearly audible) per bin
     void addHoleFill (int c, float amount, const EarModel& e);           // 1.0.3: overlap-adds the fill noise of channel c to outFifo
 
@@ -122,6 +125,11 @@ private:
     int histPos = 0;
     std::vector<float> harm, perc, envDb, persist, redSmooth, gains, binHz;
     std::vector<float> prefix;                        // prefix sum helper
+
+    // punch protection
+    static constexpr int numZones = 4;
+    std::array<float, numZones> zoneDb {};            // slow level per zone: what a hit has to rise above
+    float hit = 0.0f;                                 // 1 at a hit, then falls
 
     // hearing models: [0] = 1.0 (Bark bands, Schroeder spreading, octave widths), [1] = ERB scale
     static constexpr int maxBands = 52;

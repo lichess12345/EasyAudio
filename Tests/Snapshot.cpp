@@ -381,6 +381,49 @@ static int procTest()
         const bool okD = std::abs (a.monoHz - 120) < 0.6 && a.slope == 4 && std::abs (b.monoHz - 60) < 0.6 && b.slope == 2;
         std::printf ("LIVE bass mono %.0f Hz slope %d (normal %.0f Hz slope %d) %s\n", b.monoHz, (int) b.slope, a.monoHz, (int) a.slope, okD ? "OK" : "FAIL"); fails += okD ? 0 : 1;
     }
+    // punch protection: kick (150 -> 50 Hz) with click over a resonant pad, level lost in the first 60 ms of the kick
+    {
+        const double sr = 48000; const int bs = 480, period = 19200, hits = 12;
+        std::vector<float> in ((size_t) (period * hits));
+        std::mt19937 rng (3); std::normal_distribution<float> nd (0, 1);
+        double phase = 0;
+        for (size_t i = 0; i < in.size(); ++i)
+        {
+            const double t = (double) i / sr, k = (double) (i % (size_t) period) / sr;
+            phase += 2 * M_PI * (50 + 100 * std::exp (-k / 0.02)) / sr;
+            in[i] = (float) (0.6 * std::sin (phase) * std::exp (-k / 0.09)) + 0.25f * nd (rng) * (float) std::exp (-k / 0.012);
+            for (double f : { 330.0, 880.0, 1320.0, 2640.0 }) in[i] += 0.03f * (float) std::sin (2 * M_PI * f * t);
+        }
+        auto run = [&] (float keep)
+        {
+            ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs);
+            setP (p, ParamID::autoGain, 0); setP (p, ParamID::transient, keep); setP (p, ParamID::strength, 1.5f); setP (p, ParamID::resDepth, 1.0f);
+            p.prepareToPlay (sr, bs);
+            const int lat = p.getLatencySamples();
+            std::vector<float> out; juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
+            for (size_t pos = 0; pos < in.size() + (size_t) lat; pos += (size_t) bs)
+            {
+                for (int i = 0; i < bs; ++i) for (int c = 0; c < 2; ++c) buf.setSample (c, i, pos + (size_t) i < in.size() ? in[pos + (size_t) i] : 0.0f);
+                p.processBlock (buf, midi);
+                out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + bs);
+            }
+            auto change = [&] (int from, int to)   // dB, window inside each hit, energy of the difference signal (more click than bass)
+            {
+                double a = 0, b = 0;
+                for (int h = 4; h < hits; ++h) for (int i = from; i < to; ++i)
+                {
+                    const size_t n = (size_t) (h * period + i);
+                    a += std::pow (in[n] - in[n - 1], 2.0); b += std::pow (out[n + (size_t) lat] - out[n + (size_t) lat - 1], 2.0);
+                }
+                return 10 * std::log10 (b / a);
+            };
+            return std::pair<double, double> { change (0, 2880), change (9600, 17280) };
+        };
+        const auto off = run (0.0f), on = run (0.5f), full = run (1.0f);
+        const bool ok = off.first < -0.3 && on.first > 0.5 * off.first && full.first > 0.3 * off.first && on.second < off.second + 1.0;
+        std::printf ("punch protection: hit %+.2f dB without, %+.2f dB default, %+.2f dB full; cleaning between hits %+.2f -> %+.2f dB %s\n",
+                     off.first, on.first, full.first, off.second, on.second, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+    }
     std::printf (fails ? "PROCESSOR TESTS FAILED\n" : "PROCESSOR TESTS PASSED\n");
     return fails;
 }
@@ -427,12 +470,14 @@ static int windowTest()
     check ("every parameter has at most one control", twice == 0 && count.size() > 80);
 
     open ("tabMotion");
-    check ("new project: no old controls", ! find ("updateSound")->isVisible() && ! slider (ParamID::bLevel (1))->isVisible() && ! slider (ParamID::midVol)->isVisible());
-    applySettings (proc, { "enhMode=0", "earModel=0", "midVolume=-3", ParamID::bLevel (1) + "=2" });
+    check ("new project: no old controls", ! find ("updateSound")->isVisible() && ! slider (ParamID::bLevel (1))->isVisible() && ! slider (ParamID::midVol)->isVisible()
+           && ! slider (ParamID::sideVol)->isVisible());
+    check ("Mix is on the front, not in ADVANCED", slider (ParamID::mix)->isShowing() || slider (ParamID::mix)->isVisible());
+    applySettings (proc, { "enhMode=0", "earModel=0", "midVolume=-3", "sideVolume=2", ParamID::bLevel (1) + "=2" });
     wait();
     check ("1.0 project: MOTION level and update button appear", find ("updateSound")->isVisible() && slider (ParamID::bLevel (1))->isVisible());
     open ("tabAnalyzer");
-    check ("1.0 project: MID VOLUME appears", slider (ParamID::midVol)->isVisible());
+    check ("old project: MID VOLUME and SIDE VOLUME appear", slider (ParamID::midVol)->isVisible() && slider (ParamID::sideVol)->isVisible());
     dynamic_cast<juce::Button*> (find ("updateSound"))->triggerClick(); wait();
     check ("update button switches to the current sound", value ("enhMode") > 0.5f && value ("earModel") > 0.5f && ! find ("updateSound")->isVisible());
 
@@ -489,6 +534,25 @@ int main (int argc, char** argv)
             proc.processBlock (buf, midi);
             for (int c = 0; c < 2; ++c) os.write (buf.getReadPointer (c), (size_t) bs * sizeof (float));
         }
+        return 0;
+    }
+    if (argc > 4 && juce::String (argv[1]) == "--process")   // --process <in.raw> <out.raw> <preset> [id=value ...]: own audio through the plugin
+    {   // raw = 32-bit float, stereo interleaved, 48 kHz; the output is latency compensated
+        ClarityAudioProcessor proc; const double sr = 48000; const int bs = 480;
+        proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
+        proc.setCurrentProgram (juce::String (argv[4]).getIntValue());
+        applySettings (proc, juce::StringArray (argv + 5, std::max (0, argc - 5)));
+        juce::MemoryBlock in; juce::File::getCurrentWorkingDirectory().getChildFile (argv[2]).loadFileAsData (in);
+        const auto* x = static_cast<const float*> (in.getData());
+        const int frames = (int) (in.getSize() / (2 * sizeof (float))), latency = proc.getLatencySamples();
+        juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; std::vector<float> out;
+        for (int pos = 0; pos < frames + latency; pos += bs)
+        {
+            for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) buf.setSample (c, i, pos + i < frames ? x[2 * (pos + i) + c] : 0.0f);
+            proc.processBlock (buf, midi);
+            for (int i = 0; i < bs; ++i) for (int c = 0; c < 2; ++c) out.push_back (buf.getSample (c, i));
+        }
+        juce::File::getCurrentWorkingDirectory().getChildFile (argv[3]).replaceWithData (out.data() + 2 * latency, (size_t) frames * 2 * sizeof (float));
         return 0;
     }
     if (argc > 1 && juce::String (argv[1]) == "--windowtest") return windowTest();

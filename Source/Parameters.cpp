@@ -31,7 +31,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     add (ParamID::harmonic,   "Harmonic",   { 1.0f, 5.0f, 0.01f }, 2.0f, two);
     add (ParamID::percussive, "Percussive", { 1.0f, 5.0f, 0.01f }, 2.0f, two);
     add (ParamID::knee,       "Knee",       { 0.0f, 12.0f, 0.1f }, 3.0f, db);
-    add (ParamID::transient,  "Transient",  { 0.0f, 1.0f, 0.01f }, 0.5f, two);
+    add (ParamID::transient,  "Keep Punch", { 0.0f, 1.0f, 0.01f }, 0.5f, two);
     add (ParamID::resDepth,   "Res Depth",  { 0.0f, 1.0f, 0.01f }, 0.5f, two);
     add (ParamID::resSel,     "Selectivity",{ 0.0f, 1.0f, 0.01f }, 0.5f, two);
     add (ParamID::resThr,     "Res Threshold", { 0.0f, 12.0f, 0.1f }, 3.0f, db);

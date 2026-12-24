@@ -29,8 +29,8 @@ private:
     juce::Rectangle<float> plot;
     // Utility-style stereo section (linear phase)
     ui::ParamButton stereoPower { "STEREO" }, mono { "MONO" }, audition { "AUDITION" };
-    ui::Control width, monoAmt, monoHz, balance, sideVol;
-    ui::Control midVol;                                     // old projects only: SIDE VOLUME and Out do the same
+    ui::Control width, monoAmt, monoHz, balance;
+    ui::Control midVol, sideVol;                            // old projects only: WIDTH and Out do the job
     ui::ChoiceBox monoSlope;
     void attachBassMono (bool live);                        // LIVE has its own bass-mono frequency and slope
     int  bassMonoLive = -1;
