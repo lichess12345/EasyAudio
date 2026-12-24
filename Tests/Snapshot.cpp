@@ -4,6 +4,17 @@
 #include <map>
 #include "TruePeakGuard.h"
 #include <random>
+#include <cstdlib>
+#include <new>
+
+// Counts memory taken from the heap by this thread while "watchHeap" is on (the audio thread must not take any).
+static thread_local bool watchHeap = false; static thread_local int heapCount = 0;
+void* operator new (std::size_t n)   { if (watchHeap) ++heapCount; if (void* p = std::malloc (n > 0 ? n : 1)) return p; throw std::bad_alloc(); }
+void* operator new[] (std::size_t n) { return operator new (n); }
+void operator delete (void* p) noexcept                { std::free (p); }
+void operator delete[] (void* p) noexcept              { std::free (p); }
+void operator delete (void* p, std::size_t) noexcept   { std::free (p); }
+void operator delete[] (void* p, std::size_t) noexcept { std::free (p); }
 
 static int procTest()
 {
@@ -17,6 +28,40 @@ static int procTest()
     auto errVsDelayed = [&] (const std::vector<float>& o, int lat, double f) { double e = 0; for (size_t i = (size_t) lat + 20000; i < o.size(); ++i) e = std::max (e, std::abs (o[i] - 0.25 * std::sin (2 * M_PI * f * (double) (i - (size_t) lat) / sr))); return e; };
     auto level = [&] (const std::vector<float>& o, double f) { double c = 0, s2 = 0; size_t n0 = o.size() / 2; for (size_t i = n0; i < o.size(); ++i) { c += o[i] * std::cos (2 * M_PI * f * i / sr); s2 += o[i] * std::sin (2 * M_PI * f * i / sr); } return 20 * std::log10 (std::sqrt (c * c + s2 * s2) / (o.size() - n0) * 2); };
     std::vector<float> o; int lat = 0;
+    {   // text of every parameter: shown -> typed back -> shown again must be the same, and typed numbers mean what they say
+        ClarityAudioProcessor proc; int wrong = 0;
+        for (auto* p : proc.getParameters())
+            for (int i = 0; i <= 1000; ++i)
+            {
+                const auto shown = p->getText ((float) i / 1000.0f, 0), again = p->getText (p->getValueForText (shown), 0);
+                if (shown != again && ++wrong <= 10) std::printf ("text %s: '%s' becomes '%s'\n", p->getName (40).toRawUTF8(), shown.toRawUTF8(), again.toRawUTF8());
+            }
+        auto typed = [&] (const juce::String& id, const char* text) { auto* p = proc.apvts.getParameter (id); return p->convertFrom0to1 (p->getValueForText (text)); };
+        auto is = [&] (float v, float want) { if (std::abs (v - want) > 1.0e-3f * std::max (1.0f, std::abs (want))) { ++wrong; std::printf ("typed value: %g, expected %g\n", v, want); } };
+        is (typed (ParamID::air, "5 %"), 0.05f); is (typed (ParamID::air, "30"), 0.3f); is (typed (ParamID::air, "12,5"), 0.125f);
+        is (typed (ParamID::output, "-3.5"), -3.5f); is (typed (ParamID::output, "-3,5 dB"), -3.5f);
+        is (typed (ParamID::monoHz, "150"), 150.0f); is (typed (ParamID::xover (1), "2.5 kHz"), 2500.0f); is (typed (ParamID::xover (1), "2.5k"), 2500.0f);
+        is (typed (ParamID::balance, "L 30"), -0.3f); is (typed (ParamID::balance, "-30"), -0.3f); is (typed (ParamID::balance, "C"), 0.0f);
+        is (typed (ParamID::sp (0, "DynRatio"), "1:4"), 4.0f); is (typed (ParamID::sp (0, "DynRatio"), "4"), 4.0f);
+        is (typed (ParamID::sp (0, "MS"), "Side 40 %"), -0.4f); is (typed (ParamID::sp (0, "MS"), "Mid only"), 1.0f); is (typed (ParamID::sp (0, "MS"), "Mid+Side"), 0.0f);
+        is (typed (ParamID::sp (0, "DynFloorGap"), "T -20 dB"), 20.0f); is (typed (ParamID::sp (0, "DynRange"), "Full"), 24.0f);
+        std::printf ("typed values: %d wrong %s\n", wrong, wrong == 0 ? "ok" : "FAIL"); fails += wrong != 0;
+    }
+    {   // no memory from the heap on the audio thread, settled and while controls move
+        int worst = 0;
+        for (int preset : { 0, 1, 5, 8 })
+        {
+            ClarityAudioProcessor proc; proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs); proc.setCurrentProgram (preset);
+            juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
+            for (int b = 0; b < 200; ++b)
+            {
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) buf.setSample (c, i, 0.2f * (float) std::sin (0.03 * (b * bs + i)));
+                heapCount = 0; watchHeap = true; proc.processBlock (buf, midi); watchHeap = false;
+                if (b >= 50) worst = std::max (worst, heapCount);
+            }
+        }
+        std::printf ("memory taken per block: %d times %s\n", worst, worst == 0 ? "ok" : "FAIL"); fails += worst != 0;
+    }
     {   // 1.5.9: CEILING is a TRUE-PEAK ceiling at the very end, without the aliasing of a hard clamp
         auto truePeakDb = [&] (const std::vector<float>& v) {   // independent check: 16x windowed-sinc interpolation
             const int U = 16, H = 32; double m = 0;

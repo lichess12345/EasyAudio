@@ -8,7 +8,7 @@ ClarityAudioProcessor::ClarityAudioProcessor()
     : AudioProcessor (BusesProperties()
                         .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts (*this, nullptr, "STATE", createLayout())
+      apvts (*this, nullptr, "STATE", createLayout()), pointers (apvts)
 {
     // everything that can change the level in front of auto gain
     static const juce::StringArray other { ParamID::bypass, ParamID::delta, ParamID::abMatch, ParamID::ioLink, ParamID::output,
@@ -74,7 +74,6 @@ void ClarityAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
 clarity::EngineParams ClarityAudioProcessor::currentParams() const
 {
     auto v = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    auto vs = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
     clarity::EngineParams p;
     p.strength = v (ParamID::strength);
     p.detail = v (ParamID::detail);
@@ -98,8 +97,8 @@ clarity::EngineParams ClarityAudioProcessor::currentParams() const
     p.bypass = v (ParamID::bypass) > 0.5f;
     for (int i = 0; i < 4; ++i)
     {
-        p.nodeHz[(size_t) i]  = vs (ParamID::nodeFreq (i));
-        p.nodeAmt[(size_t) i] = vs (ParamID::nodeAmt (i));
+        p.nodeHz[(size_t) i]  = pointers.nodeFreq[(size_t) i]->load();
+        p.nodeAmt[(size_t) i] = pointers.nodeAmount[(size_t) i]->load();
     }
     return p;
 }
@@ -133,54 +132,56 @@ static clarity::FilterCfg filterCfg (const juce::AudioProcessorValueTreeState& a
 
 clarity::MotionParams ClarityAudioProcessor::currentMotion() const
 {
-    auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [] (ParameterPointers::Value p) { return p->load(); };
     clarity::MotionParams m;
     for (int b = 0; b < 4; ++b)
     {
         auto& bm = m.band[(size_t) b];
-        bm.on = v (ParamID::bOn (b)) > 0.5f;
-        bm.motion = v (ParamID::bMotion (b)); bm.spread = v (ParamID::bSpread (b)); bm.lean = v (ParamID::bLean (b));
-        bm.levelDb = v (ParamID::bLevel (b));
+        const auto& q = pointers.motion[(size_t) b];
+        bm.on = v (q.on) > 0.5f;
+        bm.motion = v (q.motion); bm.spread = v (q.spread); bm.lean = v (q.lean);
+        bm.levelDb = v (q.level);
     }
-    for (int i = 0; i < 3; ++i) m.xoverHz[(size_t) i] = v (ParamID::xover (i));
-    m.rateHz = v (ParamID::motionRate);
+    for (int i = 0; i < 3; ++i) m.xoverHz[(size_t) i] = v (pointers.motionXover[(size_t) i]);
+    m.rateHz = apvts.getRawParameterValue (ParamID::motionRate)->load();
     m.filter = filterCfg (apvts);
-    m.enabled = v (ParamID::motionOn) > 0.5f;
+    m.enabled = apvts.getRawParameterValue (ParamID::motionOn)->load() > 0.5f;
     return m;
 }
 
 clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
 {
-    auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [] (ParameterPointers::Value p) { return p->load(); };
     clarity::ShaperParams s;
     for (int b = 0; b < 3; ++b)
     {
         auto& sb = s.band[(size_t) b];
-        sb.on = v (ParamID::sp (b, "On")) > 0.5f;
-        sb.curve = (clarity::Curve) juce::jlimit (0, (int) clarity::Curve::Tape, (int) v (ParamID::sp (b, "Curve")));
-        sb.driveDb = v (ParamID::sp (b, "Drive")); sb.ceilDb = v (ParamID::sp (b, "Ceil"));
-        sb.asymAmt = v (ParamID::sp (b, "AsymAmt"));   // 'asym' follows the harmonics choice (below)
-        sb.h2 = v (ParamID::sp (b, "H2")); sb.h3 = v (ParamID::sp (b, "H3"));
-        sb.mix = v (ParamID::sp (b, "Mix")); sb.outDb = v (ParamID::sp (b, "Out"));
-        sb.dynOn = v (ParamID::sp (b, "DynOn")) > 0.5f;
-        sb.dynSpeed = juce::roundToInt (v (ParamID::sp (b, "DynSpeed")));
-        sb.dynDir = juce::roundToInt (v (ParamID::sp (b, "DynDir")));
-        sb.dynThrDb = v (ParamID::sp (b, "DynThr")); sb.dynRatio = v (ParamID::sp (b, "DynRatio"));
-        sb.dynAttMs = v (ParamID::sp (b, "DynAtt")); sb.dynRelMs = v (ParamID::sp (b, "DynRel"));
-        sb.dynAutoAtt = v (ParamID::sp (b, "DynAutoAtt")) > 0.5f; sb.dynAutoRel = v (ParamID::sp (b, "DynAutoRel")) > 0.5f;
-        sb.dynUpRatio = v (ParamID::sp (b, "DynUpRatio"));
-        sb.dynFloorDb = v (ParamID::sp (b, "DynFloorLink")) > 0.5f ? std::max (-90.0f, sb.dynThrDb - v (ParamID::sp (b, "DynFloorGap")))
-                                                                   : v (ParamID::sp (b, "DynFloor"));
-        sb.dynRangeDb = v (ParamID::sp (b, "DynRange"));
-        sb.trFocus = v (ParamID::sp (b, "TrFocus")); sb.trLengthMs = v (ParamID::sp (b, "TrLen")); sb.trSoft = v (ParamID::sp (b, "TrSoft"));
-        sb.harm = juce::roundToInt (v (ParamID::sp (b, "Harm")));
+        const auto& q = pointers.shaper[(size_t) b];
+        sb.on = v (q.on) > 0.5f;
+        sb.curve = (clarity::Curve) juce::jlimit (0, (int) clarity::Curve::Tape, (int) v (q.curve));
+        sb.driveDb = v (q.drive); sb.ceilDb = v (q.ceil);
+        sb.asymAmt = v (q.asymAmt);   // 'asym' follows the harmonics choice (below)
+        sb.h2 = v (q.h2); sb.h3 = v (q.h3);
+        sb.mix = v (q.mix); sb.outDb = v (q.out);
+        sb.dynOn = v (q.dynOn) > 0.5f;
+        sb.dynSpeed = juce::roundToInt (v (q.dynSpeed));
+        sb.dynDir = juce::roundToInt (v (q.dynDir));
+        sb.dynThrDb = v (q.dynThr); sb.dynRatio = v (q.dynRatio);
+        sb.dynAttMs = v (q.dynAtt); sb.dynRelMs = v (q.dynRel);
+        sb.dynAutoAtt = v (q.dynAutoAtt) > 0.5f; sb.dynAutoRel = v (q.dynAutoRel) > 0.5f;
+        sb.dynUpRatio = v (q.dynUpRatio);
+        sb.dynFloorDb = v (q.dynFloorLink) > 0.5f ? std::max (-90.0f, sb.dynThrDb - v (q.dynFloorGap))
+                                                                   : v (q.dynFloor);
+        sb.dynRangeDb = v (q.dynRange);
+        sb.trFocus = v (q.trFocus); sb.trLengthMs = v (q.trLen); sb.trSoft = v (q.trSoft);
+        sb.harm = juce::roundToInt (v (q.harm));
         sb.asym = sb.harm != 0;
-        sb.trAttack = v (ParamID::sp (b, "TrAtk")); sb.trSustain = v (ParamID::sp (b, "TrSus"));
-        sb.msBias = v (ParamID::sp (b, "MS")); sb.tsBias = v (ParamID::sp (b, "TS"));
+        sb.trAttack = v (q.trAtk); sb.trSustain = v (q.trSus);
+        sb.msBias = v (q.ms); sb.tsBias = v (q.ts);
     }
-    s.xoverHz = { v (ParamID::shX (0)), v (ParamID::shX (1)) };
+    s.xoverHz = { v (pointers.shaperXover[0]), v (pointers.shaperXover[1]) };
     s.filter = filterCfg (apvts);
-    s.enabled = v (ParamID::satOn) > 0.5f;
+    s.enabled = apvts.getRawParameterValue (ParamID::satOn)->load() > 0.5f;
     return s;
 }
 
@@ -550,7 +551,7 @@ void ClarityAudioProcessor::applyRouteFade (juce::AudioBuffer<float>& buffer, in
 
 clarity::StereoParams ClarityAudioProcessor::currentStereo() const
 {
-    auto v = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto v = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     clarity::StereoParams p;
     const bool live = livePrepared.load();
     p.monoHz = v (live ? ParamID::monoHzLive : ParamID::monoHz);
@@ -566,10 +567,11 @@ clarity::StereoParams ClarityAudioProcessor::currentStereo() const
     for (int c = 0; c < 2; ++c)
     {
         auto& e = c == 0 ? p.mid : p.side;
-        e.hpOn = v (ParamID::eq (c, "HpOn")) > 0.5f; e.bellOn = v (ParamID::eq (c, "BellOn")) > 0.5f; e.lpOn = v (ParamID::eq (c, "LpOn")) > 0.5f;
-        e.lowCut = v (ParamID::eq (c, "LowCut"));
-        e.bellFreq = v (ParamID::eq (c, "BellFreq")); e.bellGain = v (ParamID::eq (c, "BellGain")); e.bellQ = v (ParamID::eq (c, "BellQ"));
-        e.highCut = v (ParamID::eq (c, "HighCut"));
+        const auto& q = pointers.eq[(size_t) c];
+        e.hpOn = q.hpOn->load() > 0.5f; e.bellOn = q.bellOn->load() > 0.5f; e.lpOn = q.lpOn->load() > 0.5f;
+        e.lowCut = q.lowCut->load();
+        e.bellFreq = q.bellFreq->load(); e.bellGain = q.bellGain->load(); e.bellQ = q.bellQ->load();
+        e.highCut = q.highCut->load();
     }
     return p;
 }

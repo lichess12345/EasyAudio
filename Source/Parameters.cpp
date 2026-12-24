@@ -6,22 +6,59 @@ using APVTS = juce::AudioProcessorValueTreeState;
 static constexpr std::array<float, 4> defaultNodeHz  { 100.0f, 400.0f, 3000.0f, 9000.0f };
 static constexpr std::array<float, 4> defaultNodeAmt { -0.8f, -0.3f, 0.2f, 0.5f };
 
+namespace
+{
+using juce::String;
+
+// How a value is shown and how typed text is read back. "from" must understand everything "to" writes, and a plain number.
+struct Text
+{
+    std::function<String (float, int)> to;
+    std::function<float (const String&)> from;
+};
+
+bool hasNumber (const String& t) { return t.containsAnyOf ("0123456789"); }
+float number (const String& t)   { return t.replaceCharacter (',', '.').substring (std::max (0, t.indexOfAnyOf ("+-.,0123456789"))).getFloatValue(); }
+float percent (const String& t)  { return number (t) * 0.01f; }
+float hertz (const String& t)    { return number (t) * (t.containsIgnoreCase ("k") ? 1000.0f : 1.0f); }
+float ratio (const String& t)    { return number (t.fromLastOccurrenceOf (":", false, false)); }
+float distance (const String& t) { return std::abs (number (t)); }
+int   wholePercent (float v)     { return juce::roundToInt (v * 100.0f); }
+String decimals (float v, int places)   // never "-0.0"
+{
+    return String (std::abs (v) < 0.5f * std::pow (10.0f, (float) -places) ? 0.0f : v, places);
+}
+
+// -1..1 with a word for each side, "L 30" / "R 30" or "Side 40 %" / "Mid only". A plain number works too: -30.
+float sided (const String& text, const char* middle, const char* positive, const char* negative)
+{
+    const auto t = text.trim();
+    if (t.isEmpty() || t.equalsIgnoreCase (middle)) return 0.0f;
+    const bool neg = t.startsWithIgnoreCase (negative), pos = t.startsWithIgnoreCase (positive);
+    if (! neg && ! pos) return percent (t);
+    return (neg ? -1.0f : 1.0f) * (hasNumber (t) ? std::abs (percent (t)) : 1.0f);
+}
+}
+
 APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
 {
     using namespace juce;
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
-    auto pct = [] (float v, int) { return String (juce::roundToInt (v * 100.0f)) + " %"; };
-    auto ms  = [] (float v, int) { return String (juce::roundToInt (v)) + " ms"; };
-    auto db  = [] (float v, int) { return String (v, 1) + " dB"; };
-    auto two = [] (float v, int) { return String (v, 2); };
-    auto hz  = [] (float v, int) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (juce::roundToInt (v)) + " Hz"; };
+    const Text pct { [] (float v, int) { return String (wholePercent (v)) + " %"; }, percent };
+    const Text ms  { [] (float v, int) { return String (juce::roundToInt (v)) + " ms"; }, number };
+    const Text db  { [] (float v, int) { return decimals (v, 1) + " dB"; }, number };
+    const Text two { [] (float v, int) { return String (v, 2); }, number };
+    const Text hz  { [] (float v, int) { return v >= 999.5f ? String (v / 1000.0f, 2) + " kHz" : String (juce::roundToInt (v)) + " Hz"; }, hertz };
+    const Text side { [] (float v, int) { const int i = wholePercent (v); return i == 0 ? String ("C") : (i < 0 ? "L " : "R ") + String (std::abs (i)); },
+                      [] (const String& t) { return sided (t, "C", "R", "L"); } };
+    const Text oneTo { [] (float v, int) { return "1:" + (v < 9.95f ? String (v, 1) : String (juce::roundToInt (v))); }, ratio };
 
     auto add = [&] (const String& id, const String& name, NormalisableRange<float> r, float def,
-                    std::function<String (float, int)> fmt, const String& label = {})
+                    const Text& text)
     {
         r.interval = 0.0f;   // every control moves freely; only the text is rounded
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
-                     AudioParameterFloatAttributes().withStringFromValueFunction (fmt).withLabel (label)));
+                     AudioParameterFloatAttributes().withStringFromValueFunction (text.to).withValueFromStringFunction (text.from)));
     };
 
     add (ParamID::strength,   "Strength",   { 0.0f, 2.0f, 0.01f }, 1.0f, pct);
@@ -69,8 +106,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     add (ParamID::width,   "Width", { 0.0f, 4.0f, 0.01f, 0.5f }, 1.0f, pct);
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::monoAll, 1 }, "Mono", false));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::audition, 1 }, "Bass Audition", false));
-    add (ParamID::balance, "Balance", { -1.0f, 1.0f, 0.01f }, 0.0f,
-         [] (float v, int) { return std::abs (v) < 0.005f ? String ("C") : (v < 0 ? "L " : "R ") + String (juce::roundToInt (std::abs (v) * 100)); });
+    add (ParamID::balance, "Balance", { -1.0f, 1.0f, 0.01f }, 0.0f, side);
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::stereoOn, 1 }, "Stereo / MS-EQ On", true));
     add (ParamID::midVol,  "Mid Volume",  { -24.0f, 12.0f, 0.1f }, 0.0f, db);
     add (ParamID::sideVol, "Side Volume", { -24.0f, 12.0f, 0.1f }, 0.0f, db);
@@ -102,7 +138,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::xSlope, 1 }, "Linear Slope",
                  StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
     add (ParamID::motionRate, "Motion Rate", { 0.05f, 3.0f, 0.01f, 0.5f }, 0.4f,
-         [] (float v, int) { return String (v, 2) + " Hz"; });
+         { [] (float v, int) { return String (v, 2) + " Hz"; }, number });
     const float xdef[3] = { 150.0f, 1200.0f, 6000.0f };
     for (int i = 0; i < 3; ++i)
         add (ParamID::xover (i), "Crossover " + String (i + 1), { 40.0f, 16000.0f, 1.0f, 0.3f }, xdef[i], hz);
@@ -112,8 +148,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         const String bn = bandName[b];
         add (ParamID::bMotion (b), bn + " Motion", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::bSpread (b), bn + " Spread", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
-        add (ParamID::bLean (b),   bn + " Lean",   { -1.0f, 1.0f, 0.01f }, 0.0f,
-             [] (float v, int) { return std::abs (v) < 0.005f ? String ("C") : (v < 0 ? "L " : "R ") + String (juce::roundToInt (std::abs (v) * 100)); });
+        add (ParamID::bLean (b),   bn + " Lean",   { -1.0f, 1.0f, 0.01f }, 0.0f, side);
         add (ParamID::bLevel (b),  bn + " Level",  { -12.0f, 12.0f, 0.1f }, 0.0f, db);
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::bOn (b), 1 }, bn + " Motion On", true));
     }
@@ -156,7 +191,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     // appended (1.3.0)
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::liveMode, 1 }, "Live (Low Latency)", false));
     // appended (1.4.0): TRANSIENT tab, off by default
-    auto signedPct = [] (float v, int) { return (v > 0.004f ? "+" : "") + String (juce::roundToInt (v * 100.0f)) + " %"; };
+    const Text signedPct { [] (float v, int) { return (wholePercent (v) > 0 ? "+" : "") + String (wholePercent (v)) + " %"; }, percent };
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::declickOn, 1 }, "De-Click On", false));
     add (ParamID::declickAmt,  "De-Click Amount",      { 0.0f, 1.0f, 0.01f }, 0.7f, pct);
     add (ParamID::declickSens, "De-Click Sensitivity", { 0.0f, 1.0f, 0.01f }, 0.5f, pct);
@@ -170,24 +205,25 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynSpeed"), 1 }, bn + " Dynamics Speed",
                      StringArray { "Slow", "Medium", "Fast" }, 1));
         add (ParamID::sp (b, "DynThr"),   bn + " Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, db);
-        add (ParamID::sp (b, "DynRatio"), bn + " Ratio", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f,
-             [] (float v, int) { return "1:" + String (v, v < 10.0f ? 1 : 0); });
-        add (ParamID::sp (b, "DynAtt"),   bn + " Attack", { 0.1f, 100.0f, 0.01f, 0.35f }, 10.0f, [] (float v, int) { return String (v, v < 10.0f ? 1 : 0) + " ms"; });
+        add (ParamID::sp (b, "DynRatio"), bn + " Ratio", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f, oneTo);
+        add (ParamID::sp (b, "DynAtt"),   bn + " Attack", { 0.1f, 100.0f, 0.01f, 0.35f }, 10.0f,
+             { [] (float v, int) { return (v < 9.95f ? String (v, 1) : String (juce::roundToInt (v))) + " ms"; }, number });
         add (ParamID::sp (b, "DynRel"),   bn + " Release", { 5.0f, 1000.0f, 0.1f, 0.35f }, 120.0f, ms);
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "Harm"), 1 }, bn + " Harmonics",
                      StringArray { "Odd", "Even", "Both" }, 0));
         add (ParamID::sp (b, "TrAtk"), bn + " Punch",  { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
         add (ParamID::sp (b, "TrSus"), bn + " Tail", { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
         // 1.5.5: plain-language value texts (was "L/R", "100 % M", "Full", "40 % T")
-        auto focusText = [] (const char* both, const char* pos, const char* neg)
+        auto focusText = [] (const char* both, const char* pos, const char* neg) -> Text
         {
-            return [=] (float v, int) -> String
+            return { [=] (float v, int) -> String
             {
                 const int i = juce::roundToInt (std::abs (v) * 100.0f);
                 if (i == 0)   return both;
                 if (i == 100) return String (v > 0 ? pos : neg) + " only";
                 return String (v > 0 ? pos : neg) + " " + String (i) + " %";
-            };
+            },
+            [=] (const String& t) { return sided (t, both, pos, neg); } };
         };
         add (ParamID::sp (b, "MS"), bn + " Stereo Focus", { -1.0f, 1.0f, 0.01f }, 0.0f, focusText ("Mid+Side", "Mid", "Side"));
         add (ParamID::sp (b, "TS"), bn + " Hits/Tails Focus", { -1.0f, 1.0f, 0.01f }, 0.0f, focusText ("Hits+Tails", "Hits", "Tails"));
@@ -198,13 +234,12 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         const String bn = sName[b];
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoAtt"), 1 }, bn + " Auto Attack", true));
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoRel"), 1 }, bn + " Auto Release", true));
-        add (ParamID::sp (b, "DynUpRatio"), bn + " Upward Ratio (Dual)", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f,
-             [] (float v, int) { return "1:" + String (v, v < 10.0f ? 1 : 0); });
+        add (ParamID::sp (b, "DynUpRatio"), bn + " Upward Ratio (Dual)", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f, oneTo);
     }
     // appended (1.5.2): upward floor - below it the upward lift fades out (no noise / silence pumped up)
     for (int b = 0; b < 3; ++b)
         add (ParamID::sp (b, "DynFloor"), String (sName[b]) + " Upward Floor", { -90.0f, -20.0f, 0.1f }, -60.0f,
-             [] (float v, int) { return String (v, 0) + " dB"; });
+             { [] (float v, int) { return String (juce::roundToInt (v)) + " dB"; }, number });
     // appended (EasyAudio 1.0.2): level-matched A/B. Off by default: bypass stays bit-exact.
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::abMatch, 1 }, "A/B Match", false));
     // appended (EasyAudio 1.0.3): CLEAN hole fill, default 0 keeps every existing project and preset bit-identical
@@ -228,7 +263,8 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     {
         const String bn = sName[b];
         add (ParamID::sp (b, "DynRange"), bn + " Range", { 1.0f, 24.0f, 0.1f }, 24.0f,
-             [] (float v, int) { return v > 23.95f ? String ("Full") : String (v, 1) + " dB"; });
+             { [] (float v, int) { return v >= 23.95f ? String ("Full") : String (v, 1) + " dB"; },
+               [] (const String& t) { return hasNumber (t) ? number (t) : 24.0f; } });
         add (ParamID::sp (b, "TrFocus"), bn + " Punch Focus", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::sp (b, "TrLen"),   bn + " Punch Length", { 3.0f, 100.0f, 0.1f, 0.4f }, 15.0f, ms);
         add (ParamID::sp (b, "TrSoft"),  bn + " Punch Soft", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
@@ -239,7 +275,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         const String bn = sName[b];
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynFloorLink"), 1 }, bn + " Upward Floor Follows Threshold", true));
         add (ParamID::sp (b, "DynFloorGap"), bn + " Upward Floor Distance", { 0.0f, 40.0f, 0.1f }, 12.0f,
-             [] (float v, int) { return "T -" + String (v, 0) + " dB"; });
+             { [] (float v, int) { return "T -" + String (juce::roundToInt (v)) + " dB"; }, distance });
     }
     return { p.begin(), p.end() };
 }

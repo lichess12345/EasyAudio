@@ -37,7 +37,8 @@ input ─► Volume In ─► CLEAN (STFT engine[s]) ─► DE-CLICK ─► Char
 | `Analyzer.*` | Lock-free capture ring (audio thread) + FFT on the GUI thread, Blackman-Harris, prefix-sum smoothing over one ERB or a fraction of an octave. `AiCheck` (1.4.0): reads only new audio from the ring (monotonic sample counter), 4096 Hann frames of M/S, accumulates shimmer / fog / bass S/M / S/M since reset. |
 | `Loudness.*` | (1.4.0) BS.1770-4 meter: K-weighting for any sample rate, 100 ms hops, momentary / short-term, integrated via a 0.05 dB histogram of gating blocks (absolute -70, relative -10 LU); true peak by 4x polyphase Kaiser sinc. Audio thread, results in atomics. |
 | `TransientStage.*` | (1.4.0) De-click (linear-phase complementary 2.5 kHz FIR split, run detection with look-ahead, gain only on the high band, gain 1 = delayed input bit-exact; 1.5.0: 2.5 ms confirmation window cancels broadband onsets). Placed after CLEAN; constant latency in every setting. Since 1.5 de-click only: the transient shaper moved into the Shaper hub (per band). |
-| `Parameters.h/.cpp` | `ParamID` (all IDs) and `createLayout` (names, ranges, defaults). IDs are part of saved projects and never change. |
+| `Parameters.h/.cpp` | `ParamID` (all IDs) and `createLayout` (names, ranges, defaults, and `Text`: how a value is shown and how typed text is read back). IDs are part of saved projects and never change. |
+| `ParameterPointers.h` | Direct access to the values of all numbered parameters (per band, node, channel), looked up once when the plugin is created: building their IDs takes heap memory, which the audio thread must not do. A new numbered parameter gets a member here. |
 | `Presets.cpp` | Factory presets, user presets, saved state. `upgradeState`: a state without `enhMode` / `earModel` is from 1.0 and keeps the 1.0 sound. |
 | `PluginProcessor.*` | Reads the parameters into the parameter structs (`current*()`), stage order (`processBlock`, `processClean`, `removeDc`, `processStereo`, `applyAutoGain`), oversampling `laneForTarget`, latency bookkeeping, bit-exact bypass. |
 | `PluginEditor.*` | Host window only: scales `ClarityMainView` (1060x740) with a fixed aspect ratio. |
@@ -71,7 +72,7 @@ input ─► Volume In ─► CLEAN (STFT engine[s]) ─► DE-CLICK ─► Char
 2. **Exact reconstruction.** Complementary FIR structures make band sums exact independent of IR state (even mid-crossfade).
 3. **Neutral = transparent.** Default parameters are bit-exact or within 1e-5 of the delayed input (see `--proctest`).
 4. **No DC filter on the dry signal** where avoidable: DC created by processing is removed from the difference signal.
-5. **Real-time safety.** No locks; IR redesign happens on the audio thread but is rate limited; GUI reads atomics / double buffers.
+5. **Real-time safety.** No locks and no heap memory in `processBlock` (checked by `--proctest`); IR redesign happens on the audio thread but is rate limited; GUI reads atomics / double buffers.
 
 ## Known limitations / ideas
 - Latency ≈ 156 ms @ 48 kHz (1.5.0): CLEAN 47, Motion/Shaper band splitters 56, Stereo FIR 45, De-Click 8.

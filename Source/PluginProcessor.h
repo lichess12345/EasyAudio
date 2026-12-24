@@ -10,6 +10,7 @@
 #include "TruePeakGuard.h"
 #include "TransientStage.h"
 #include "Parameters.h"
+#include "ParameterPointers.h"
 
 struct Preset
 {
@@ -114,6 +115,7 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    const ParameterPointers pointers;         // after apvts: looks the values up in it
     void handleAsyncUpdate() override;        // LIVE switched: re-prepare on the message thread
     std::atomic<bool> livePrepared { false };
     // Standard: one STFT (2048 @ 48k). Multi: 4096 below 2 kHz + 1024 above (less pre-echo on
