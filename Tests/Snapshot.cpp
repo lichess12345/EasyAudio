@@ -539,6 +539,41 @@ static int windowTest()
     int twice = 0; for (auto& [id, n] : count) if (n > 1) { ++twice; std::printf ("  %s: %d controls\n", id.toRawUTF8(), n); }
     check ("every parameter has at most one control", twice == 0 && count.size() > 80);
 
+    // nothing may be cut off by its panel or lie on top of another control, also with everything unfolded
+    auto layoutFaults = [&]
+    {
+        int faults = 0;
+        std::function<void (juce::Component*)> look = [&] (juce::Component* parent)
+        {
+            std::vector<juce::Component*> controls;
+            for (auto* c : parent->getChildren())
+            {
+                if (! c->isVisible()) continue;
+                look (c);
+                if (proc.apvts.getParameter (c->getName()) == nullptr) continue;
+                if (! parent->getLocalBounds().contains (c->getBounds()) || c->getHeight() < 14 /* a full panel squeezes the last row */) { ++faults; std::printf ("  cut off: %s\n", c->getName().toRawUTF8()); }
+                for (auto* other : controls)
+                    if (other->getBounds().intersects (c->getBounds())) { ++faults; std::printf ("  overlap: %s / %s\n", other->getName().toRawUTF8(), c->getName().toRawUTF8()); }
+                controls.push_back (c);
+            }
+        };
+        look (ed.get());
+        return faults;
+    };
+    check ("no control is cut off or covered", layoutFaults() == 0);
+    std::function<juce::Button* (juce::Component*)> advancedLine = [&] (juce::Component* c) -> juce::Button*
+    {
+        if (auto* b = dynamic_cast<juce::Button*> (c)) if (b->getButtonText() == "ADVANCED") return b;
+        for (auto* child : c->getChildren()) if (auto* b = advancedLine (child)) return b;
+        return nullptr;
+    };
+    auto* fold = advancedLine (ed.get());
+    applySettings (proc, { "declickOn=1" });
+    fold->triggerClick(); wait(); wait();
+    check ("the same with ADVANCED and DE-CLICK unfolded", slider (ParamID::mix)->isVisible() && layoutFaults() == 0);
+    applySettings (proc, { "declickOn=0" });
+    fold->triggerClick(); wait(); wait();
+
     open ("tabMotion");
     check ("new project: no old controls", ! find ("updateSound")->isVisible() && ! slider (ParamID::bLevel (1))->isVisible() && ! slider (ParamID::midVol)->isVisible()
            && ! slider (ParamID::sideVol)->isVisible());

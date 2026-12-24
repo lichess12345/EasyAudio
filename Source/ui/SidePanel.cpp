@@ -6,7 +6,7 @@ using namespace ui;
 namespace
 {
 constexpr int margin = 14, labelWidth = 84;
-constexpr int listenY = 10, cleanY = 76, volumeY = 580;  // top of each section
+constexpr int listenY = 10, cleanY = 76, volumeY = 551;  // top of each section
 
 struct Entry { const char* id; const char* name; const char* tip; };
 
@@ -186,13 +186,13 @@ void SidePanel::layoutClean()
         strength.label.setBounds (big.removeFromTop (16));
         strength.slider.setBounds (big.withSizeKeepingCentre (180, 190));
     }
-    for (auto& c : basic) c.placeRow (r.removeFromTop (open ? 24 : 32), labelWidth);
-    r.removeFromTop (open ? 4 : 12);
-    advancedFold.setBounds (r.removeFromTop (26));
+    for (auto& c : basic) c.placeRow (r.removeFromTop (open ? 22 : 32), labelWidth);
+    r.removeFromTop (open ? 2 : 12);
+    advancedFold.setBounds (r.removeFromTop (open ? 24 : 26));
     for (auto& c : advanced)
     {
         c.setVisible (open);
-        if (open) c.placeRow (r.removeFromTop (23), labelWidth);
+        if (open) c.placeRow (r.removeFromTop (21), labelWidth);
     }
     declick.setBounds (r.removeFromTop (declick.wantedHeight()));
 }

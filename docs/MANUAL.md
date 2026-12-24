@@ -64,8 +64,8 @@ manual.
 # 4. Signal flow
 
 ```
-Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOTION -> SHAPER (3 bands + OUT CLIP)
-      -> DC removal -> STEREO / M-S EQ -> Auto Gain -> Volume Out -> OUT CLIP true-peak guard -> Output
+Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOTION -> SHAPER (3 bands)
+      -> DC removal -> STEREO / M-S EQ -> Auto Gain -> Wet -> Volume Out -> CEILING (true-peak guard) -> Output
 ```
 
 - Latency is **constant** in every setting (about 157 ms at 48 kHz); your DAW compensates it automatically.
@@ -89,10 +89,10 @@ Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOT
 | Section | Controls |
 |---|---|
 | LISTEN | **Bypass** (whole plugin), **Delta** (hear only what CLEAN removes). The two exclude each other. **MATCH**: level-matched A/B - Bypass plays the original at the loudness of the processed sound; the header shows the applied offset (e.g. *A/B +1.8 dB*). |
-| CLEAN | **Strength** (how much CLEAN removes), **Mix** (parallel cleaning: blends the original back in, exactly in time), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers). |
-| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Keep Punch** (protects the attack of drums, section 6.2), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Bright** (gives back brightness that strong cleaning takes away: high shelf above 6 kHz, -6 to +6 dB), **Masking** (only remove what is audible), **Hole Fill**. |
+| CLEAN | **Strength** (how much CLEAN removes), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers). |
+| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Keep Punch** (protects the attack of drums, section 6.2), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Bright** (gives back brightness that strong cleaning takes away: high shelf above 6 kHz, -6 to +6 dB), **Masking** (only remove what is audible), **Hole Fill**, **Clean Mix** (blends the uncleaned sound back in, only for CLEAN). |
 | DE-CLICK | Switch; when on: **Amount**, **Sensitivity** and how many clicks were fixed. |
-| VOLUME | **In / Out**. **AUTO GAIN** takes out the level change made by the processing. **LINK** moves Out the opposite way when you turn In (and vice versa): drive the plugin harder without getting louder. Automation and presets are never changed by LINK. |
+| VOLUME | **In / Out**. **Wet** (original / processed sound of the whole plugin, section 5.2). **CEILING** (highest level that leaves the plugin, section 5.3). **AUTO GAIN** takes out the level change made by the processing. **LINK** moves Out the opposite way when you turn In (and vice versa): drive the plugin harder without getting louder. Automation and presets are never changed by LINK. |
 
 Hover over any control to see a tooltip that explains it.
 
@@ -116,6 +116,32 @@ says nothing about the sound itself. **MATCH** removes that difference.
   do not change it, and a change of the offset glides in over about 60 ms (no clicks when you switch MATCH).
 - **Unchanged:** MATCH does nothing while Bypass is off, Delta works as before, the latency stays the same, and with
   MATCH off (default) Bypass is bit-exact as always. Presets do not change MATCH.
+
+## 5.2 Wet: parallel processing
+
+**Wet** blends the original with everything the plugin does. **100 %** = only the processed sound, **0 %** = the original.
+The original has the level of **In** and is exactly in time.
+
+- **50-70 %** brings back weight and depth when the result sounds washed out or too processed.
+- **BAND FILTER: Linear Phase** (QUALITY) mixes cleanest: tones between 60 Hz and 9 kHz keep their level at 50 %. The other
+  filter types turn the phase, so some frequencies can get weaker in the mix.
+- Only CLEAN too strong? Use **Clean Mix** under ADVANCED, or lower Strength.
+
+## 5.3 CEILING
+
+Switch **CEILING** on and no peak leaves the plugin above the set level, whatever is switched on before it.
+
+- It is a **true-peak** ceiling at the very end: it measures the peaks *between* the samples (4x interpolation as in ITU-R BS.1770)
+  and turns the level down smoothly 1 ms ahead of each peak instead of cutting it. Measured with a 5 kHz tone pushed 6 dB
+  over the ceiling: distortion and aliasing -56 dB (a hard cut: -24 dB), true peak -6.04 dBTP for a -6 dB ceiling.
+- Below the ceiling nothing changes. The latency (about 1.2 ms) is constant, on or off.
+- It replaces OUT CLIP of version 1.0. To clip on purpose, use *Soft Clip* or *Hard Clip* in the bands of the SHAPER.
+
+## 5.4 Controls move smoothly
+
+Every slider moves without steps, only the displayed number is rounded. Level, drive and threshold glide to a new value within
+a few hundredths of a second, and AUTO GAIN follows much faster while you turn. Switches and menus fade instead of jumping; settings that
+rebuild the filters (RESOLUTION, BAND FILTER, oversampling) play the original for a moment until the new filters are filled.
 
 # 6. CLEAN tab
 
@@ -158,7 +184,7 @@ sound gets a hollow, "watery" or gurgling quality (the classic *musical noise* o
 **20-40 %** and listen to sustained notes and reverb tails - they should sound full again, without the shimmer
 coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill has almost nothing to do.
 
-## 6.2 Keep Punch and Mix: drums stay drums
+## 6.2 Keep Punch: drums stay drums
 
 Cleaning works on everything that stands out, and the attack of a kick or snare stands out a lot. **Keep Punch** listens
 for sudden level rises between 40 Hz and 6 kHz. At such a hit it splits every frequency into what was already there and
@@ -178,8 +204,7 @@ open it, because shimmer sits in the same range.
   What remains is mostly the cleaning of the music underneath. LIVE mode protects a little less.
 - 100-250 ms after a hit the whistle stays cleaned by 6.9 dB (the same as with Keep Punch 0), the shimmer range by 10.6 instead of 11.5 dB.
 
-**Mix** blends the untouched original back in. Both paths have the same delay, so nothing is smeared or cancelled.
-Lower Mix when the whole result sounds too thin; use Keep Punch when only the drums suffer.
+When the whole result sounds too thin, lower **Wet** (section 5.2); use Keep Punch when only the drums suffer.
 
 # 7. RESYNTH (strip below every tab)
 
@@ -264,7 +289,7 @@ the body too. **SOFT** - rounds the very first edge of a boosted hit.
 - **DOWN** - classic compression: loud parts above THRESH are turned down by RATIO. **UP** - quiet parts below THRESH
   are lifted (max +18 dB). **DUAL** - both at once; RATIO works downward, **UP RATIO** upward.
 - **EXPAND** - the opposite of DOWN: what is above THRESH gets *louder*, by at most 12 dB. Gives flat, squashed
-  material its life back. Start with RATIO 1.3-1.5 and THRESH a little below the hits. Watch the level: OUT CLIP catches peaks.
+  material its life back. Start with RATIO 1.3-1.5 and THRESH a little below the hits. Watch the level: CEILING catches peaks.
 - **RANGE** - the most the level may change, in every direction. *Full* = no limit (EXPAND: 12 dB).
 - **SLOW / MEDIUM / FAST** - the character. Attack and release then follow the material by themselves:
 
@@ -279,31 +304,26 @@ the body too. **SOFT** - rounds the very first edge of a boosted hit.
   that the bass is not distorted. The speeds follow the *manner* of these compressor types; they do not model devices.
 - Meter (right of the DYNAMICS switch): red = quieter, teal = louder.
 - **UP FLOOR** (UP / DUAL): below this level nothing is lifted (fades out over 12 dB). Keeps silence, noise and
-  reverb tails down.
+  reverb tails down. Its switch makes it **follow THRESH** at a distance you set (default 12 dB): move THRESH and the floor
+  moves along, so quiet reverb is not pulled up. Switch it off to set a fixed level. Example: THRESH -18 dB, tone at -50 dB:
+  not lifted with the floor 12 dB below THRESH, lifted by 17 dB with a fixed floor of -60 dB. Projects from before keep their fixed level.
 - **EXPERT** - unfolds **ATTACK** and **RELEASE**. The closed line shows the times in use right now, e.g.
   *AUTO 12 ms / 180 ms*. Switch **AUTO** off to set a time by hand; it is then used as shown, without hidden scaling. With both set by
   hand no speed is lit (knee 6 dB). Click SLOW, MEDIUM or FAST to return to AUTO.
 
 **4. SATURATION.** The menu chooses the **curve** - *Soft Clip* or *Hard Clip* make it a **3-band clipper**, *Tanh*,
-*Sine Fold*, *Tri Fold* are colours. **HARM** chooses the harmonics: **ODD** (bright, edgy),
+*Sine Fold*, *Tri Fold* are colours, *Tape* is magnetic tape. **HARM** chooses the harmonics: **ODD** (bright, edgy),
 **EVEN** (warm, round), **BOTH**. **DRIVE** sets how hard it is driven.
 The **...** button opens the details: a picture of the curve, **CEILING** (clip level of this band), **MIX** (parallel)
 and **EVEN AMT** (strength of the even harmonics). The button is lit
 when one of them differs from the default.
 
+***Tape*** works like tape: the result depends on the signal *and* on where it came from (magnetic hysteresis after Jiles and Atherton),
+so it rounds peaks more softly than a clipper. Quiet sound passes unchanged. Every band has its own, for example only LOW for weight or
+only HIGH to tame sharp cymbals. Start with DRIVE 6-12 dB. It models the magnetic saturation, not hiss, wow or the sound of a machine.
+
 **5. OUTPUT** - band level after processing.
 
-**Output clipper (bottom line)**
-
-- **OUT CLIP** - a clipper on the *sum* of the three bands (Soft / Hard, **Ceiling**, **Lookahead** 0-5 ms).
-  **USE ... ms** applies the look-ahead measured from the rise time of the peaks. The band clippers limit each band;
-  the sum of the bands can still exceed 0 dBFS - OUT CLIP catches that.
-- **The ceiling is final and a true-peak ceiling:** Stereo, Auto Gain and Volume Out come after the
-  shaper and could raise the level again (measured: up to 5.8 dB above the ceiling). A **true-peak guard** at the very
-  end keeps the output at the ceiling: it measures the peaks *between* the samples (4x interpolation as in
-  ITU-R BS.1770) and turns the level down smoothly 1 ms ahead of each peak instead of cutting it. Measured with a
-  5 kHz tone pushed 6 dB over the ceiling: distortion and aliasing -56 dB (a hard cut: -24 dB), true peak -6.04 dBTP
-  for a -6 dB ceiling. Below the ceiling nothing changes. It adds about 1.2 ms of (constant) latency.
 - All shaping runs oversampled with anti-derivative anti-aliasing, so even hard clipping stays clean.
 
 # 10. ANALYZER tab
@@ -392,7 +412,9 @@ Good to know:
 # 13. Tips and troubleshooting
 
 - **Too much removed?** Lower Strength, raise Mask Knee, turn Masking on, or lower the WEIGHT curve in that range.
-- **Kick or snare lost its punch?** Raise **Keep Punch** (ADVANCED) or lower **Mix** to 50-70 %.
+- **Kick or snare lost its punch?** Raise **Keep Punch** (ADVANCED) or lower **Wet** to 50-70 %.
+- **Reverb too loud or washed out?** SHAPER DYNAMICS on DUAL or UP lifts quiet sound: raise THRESH, let UP FLOOR follow it, or lower
+  **Wet**. Also check that WIDTH is not above 100 %.
 - **Cleaned sound hollow, watery or gurgling?** Raise **Hole Fill** (20-40 %) instead of lowering Strength.
 - **Always check with Delta** - if you hear music in Delta, it is too much.
 - **Louder is not better:** AUTO GAIN keeps the output at the input loudness, and **MATCH** (next to Bypass) makes

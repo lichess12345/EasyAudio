@@ -10,7 +10,7 @@ from pathlib import Path
 DOCS = Path(__file__).resolve().parent
 
 GROUPS = [  # (title, id regex) - first match wins
-    ("Monitor and global", r"^(bypass|delta|abMatch|liveMode|resolution|osLive|osRender|input|output|ioLink|autoGain|cleanOn|enhanceOn|motionOn|satOn)$"),
+    ("Monitor and global", r"^(bypass|delta|abMatch|liveMode|resolution|osLive|osRender|input|output|wet|clipOn|clipCeiling|ioLink|autoGain|cleanOn|enhanceOn|motionOn|satOn)$"),
     ("CLEAN", r"^(strength|detail|attack|release|bright|harmonic|percussive|knee|transient|resDepth|resSelectivity|resThreshold|range|mix|cleanMasking|cleanHoleFill|earModel|node\d.*)$"),
     ("DE-CLICK", r"^declick"),
     ("RESYNTHESIS", r"^(sub|subNote|lowHarm|midHarm|highHarm|enhMode|harm(Low|Mid|High)Hz|harmColor|air|airBand.*)$"),
@@ -18,7 +18,6 @@ GROUPS = [  # (title, id regex) - first match wins
     ("Band filters", r"^(xoverMode|xoverMixHz|xoverSlope)$"),
     ("SHAPER - focus, punch, dynamics (per band)", r"^s\d(Dyn.*|Harm|TrAtk|TrSus|TrFocus|TrLen|TrSoft|MS|TS)$"),
     ("SHAPER - band split, saturation, output", r"^(shXover\d|s\d.*)$"),
-    ("SHAPER - output clipper", r"^clip"),
     ("ANALYZER - stereo and M/S EQ", r"^(mono.*|bassAudition|widthAbove|balance|stereoOn|midVolume|sideVolume|eq.*)$"),
 ]
 
