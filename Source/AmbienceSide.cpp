@@ -1,3 +1,4 @@
+// WIDTH: splits the side signal into panned sources and room. The idea is described in AmbienceSide.h.
 #include "AmbienceSide.h"
 #include <cassert>
 #include <cmath>

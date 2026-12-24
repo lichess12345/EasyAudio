@@ -1,3 +1,4 @@
+// Bass mono, WIDTH, Mid/Side EQ and air band: designs one FIR pair per channel and convolves with it.
 #include "StereoTools.h"
 #include <cmath>
 #include <complex>

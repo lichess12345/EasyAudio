@@ -1,3 +1,4 @@
+// MOTION: slow drift, spread and lean in four bands.
 #include "MotionStage.h"
 #include <cmath>
 

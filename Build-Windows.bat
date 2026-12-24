@@ -23,7 +23,7 @@ set "HAVEVS="
 if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "HAVEVS=%%i"
 if not defined HAVEVS (
   echo [1/5] Installiere Visual Studio 2022 Build Tools ^(C++^) - mehrere GB, bitte warten ...
-  winget install -e --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" >> "%LOG%" 2>&1
+  winget install -e --id Microsoft.VisualStudio.2022.BuildTools --accept-source-agreements --accept-package-agreements --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Llvm.Clang --add Microsoft.VisualStudio.Component.VC.Llvm.ClangToolset --includeRecommended" >> "%LOG%" 2>&1
   if exist "%VSWHERE%" for /f "usebackq delims=" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "HAVEVS=%%i"
 )
 if not defined HAVEVS (
@@ -60,7 +60,10 @@ echo [3/5] JUCE ok
 
 :: ---- 4) Bauen ----
 echo [4/5] Kompiliere EasyAudio Lite ^(einige Minuten^) ...
-"%CMAKE%" -S "%SRC%." -B "%SRC%build" -G "Visual Studio 17 2022" -A x64 >> "%LOG%" 2>&1
+:: Clang, falls installiert: mit MSVC ist die FFT (KFR) deutlich langsamer
+set "TOOLSET="
+if exist "%HAVEVS%\VC\Tools\Llvm\x64\bin\clang-cl.exe" set "TOOLSET=-T ClangCL"
+"%CMAKE%" -S "%SRC%." -B "%SRC%build" -G "Visual Studio 17 2022" -A x64 %TOOLSET% >> "%LOG%" 2>&1
 if errorlevel 1 ( echo FEHLER beim Konfigurieren - siehe Protokoll & pause & exit /b 1 )
 :: schonend: max. 2 Compiler-Prozesse gleichzeitig (wenig RAM-Last), VST3 zuerst
 set "CL=/MP2"

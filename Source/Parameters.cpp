@@ -61,6 +61,18 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
                      AudioParameterFloatAttributes().withStringFromValueFunction (text.to).withValueFromStringFunction (text.from)));
     };
 
+    auto addSwitch = [&] (const String& id, const String& name, bool def)
+    {
+        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, def));
+    };
+    auto addChoice = [&] (const String& id, const String& name, const StringArray& choices, int def)
+    {
+        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { id, 1 }, name, choices, def));
+    };
+
+    // The order is part of the format: some hosts address parameters by number. Append new ones at the end.
+
+    // CLEAN
     add (ParamID::strength,   "Strength",   { 0.0f, 2.0f, 0.01f }, 1.0f, pct);
     add (ParamID::detail,     "Detail",     { 0.0f, 1.0f, 0.01f }, 0.3f, pct);
     add (ParamID::attack,     "Attack",     { 1.0f, 100.0f, 0.1f, 0.5f }, 5.0f, ms);
@@ -78,10 +90,10 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     add (ParamID::output,     "Output",     { -24.0f, 24.0f, 0.1f }, 0.0f, db);
     add (ParamID::input,      "Input",      { -24.0f, 24.0f, 0.1f }, 0.0f, db);
     add (ParamID::wet,        "Wet",        { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::ioLink, 1 }, "Volume Link", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::autoGain, 1 }, "Auto Gain (Out = In)", true));
+    addSwitch (ParamID::ioLink, "Volume Link", true);
+    addSwitch (ParamID::autoGain, "Auto Gain (Out = In)", true);
 
-    // Enhance
+    // RESYNTH
     add (ParamID::sub,      "Sub",        { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     // sub upper limit as a musical note (E1 .. C3), so it can follow the key of the song
     {
@@ -89,33 +101,31 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
         for (int m = 28; m <= 48; ++m)   // MIDI 28 = E1 .. 48 = C3
             notes.add (String (nn[m % 12]) + String (m / 12 - 1) + "  " + String (440.0 * std::pow (2.0, (m - 69) / 12.0), 1) + " Hz");
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::subNote, 1 }, "Sub Note", notes, 12));   // E2 82.4 Hz
+        addChoice (ParamID::subNote, "Sub Note", notes, 12);   // E2 82.4 Hz
     }
     add (ParamID::lowHarm,  "Low Harmonics",  { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     add (ParamID::midHarm,  "Mid Harmonics",  { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     add (ParamID::highHarm, "High Harmonics", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     add (ParamID::air,      "Air",        { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     add (ParamID::airBand,  "Air Band",   { 0.0f, 15.0f, 0.1f }, 0.0f, db);
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::airBandHz, 1 }, "Air Band Freq",
-                 StringArray { "2.5 kHz", "5 kHz", "10 kHz", "15 kHz", "20 kHz", "40 kHz" }, 2));   // 10 kHz: clearly audible
+    addChoice (ParamID::airBandHz, "Air Band Freq", StringArray { "2.5 kHz", "5 kHz", "10 kHz", "15 kHz", "20 kHz", "40 kHz" }, 2);   // 10 kHz: clearly audible
     // stereo (analyzer tab): bass mono below / width above
     add (ParamID::monoAmt, "Mono Below", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     add (ParamID::monoHz,  "Mono Freq",  { 20.0f, 300.0f, 1.0f, 0.5f }, 120.0f, hz);
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::monoSlope, 1 }, "Mono Slope",
-                 StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
+    addChoice (ParamID::monoSlope, "Mono Slope", StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1);
     add (ParamID::width,   "Width", { 0.0f, 4.0f, 0.01f, 0.5f }, 1.0f, pct);
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::monoAll, 1 }, "Mono", false));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::audition, 1 }, "Bass Audition", false));
+    addSwitch (ParamID::monoAll, "Mono", false);
+    addSwitch (ParamID::audition, "Bass Audition", false);
     add (ParamID::balance, "Balance", { -1.0f, 1.0f, 0.01f }, 0.0f, side);
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::stereoOn, 1 }, "Stereo / MS-EQ On", true));
+    addSwitch (ParamID::stereoOn, "Stereo / MS-EQ On", true);
     add (ParamID::midVol,  "Mid Volume",  { -24.0f, 12.0f, 0.1f }, 0.0f, db);
     add (ParamID::sideVol, "Side Volume", { -24.0f, 12.0f, 0.1f }, 0.0f, db);
     for (int c = 0; c < 2; ++c)
     {
         const String cn = c == 0 ? "Mid EQ " : "Side EQ ";
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::eq (c, "HpOn"), 1 },   cn + "High Pass On", false));
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::eq (c, "BellOn"), 1 }, cn + "Bell On", false));
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::eq (c, "LpOn"), 1 },   cn + "Low Pass On", false));
+        addSwitch (ParamID::eq (c, "HpOn"), cn + "High Pass On", false);
+        addSwitch (ParamID::eq (c, "BellOn"), cn + "Bell On", false);
+        addSwitch (ParamID::eq (c, "LpOn"), cn + "Low Pass On", false);
         add (ParamID::eq (c, "LowCut"),   cn + "High Pass", { 20.0f, 1000.0f, 1.0f, 0.3f }, 80.0f, hz);
         add (ParamID::eq (c, "BellFreq"), cn + "Bell Freq", { 30.0f, 18000.0f, 1.0f, 0.3f }, 1000.0f, hz);
         add (ParamID::eq (c, "BellGain"), cn + "Bell Gain", { -18.0f, 18.0f, 0.1f }, 0.0f, db);
@@ -123,20 +133,15 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::eq (c, "HighCut"),  cn + "Low Pass",  { 1000.0f, 22000.0f, 1.0f, 0.4f }, 12000.0f, hz);
     }
 
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::resolution, 1 }, "Resolution",
-                 StringArray { "Standard", "Multi" }, 0));
+    addChoice (ParamID::resolution, "Resolution", StringArray { "Standard", "Multi" }, 0);
 
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::osLive, 1 }, "Oversampling Live",
-                 StringArray { "Off", "Mid", "HQ" }, 1));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::osRender, 1 }, "Oversampling Render",
-                 StringArray { "Off", "Mid", "HQ" }, 2));
+    addChoice (ParamID::osLive, "Oversampling Live", StringArray { "Off", "Mid", "HQ" }, 1);
+    addChoice (ParamID::osRender, "Oversampling Render", StringArray { "Off", "Mid", "HQ" }, 2);
 
     // global band-filter character (Motion + Shaper)
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::xMode, 1 }, "Band Filter",
-                 StringArray { "Min Phase", "Analog", "Mixed", "Linear Phase", "Low Pre-Ring" }, 2));   // 1.0.1: Low Pre-Ring appended (old indices unchanged)
+    addChoice (ParamID::xMode, "Band Filter", StringArray { "Min Phase", "Analog", "Mixed", "Linear Phase", "Low Pre-Ring" }, 2);   // 1.0.1: Low Pre-Ring appended (old indices unchanged)
     add (ParamID::xMixHz, "Mixed Split", { 60.0f, 400.0f, 1.0f, 0.5f }, 250.0f, hz);   // 1.0.0: 140 -> 250 Hz so the default 150 Hz crossover is min phase
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::xSlope, 1 }, "Linear Slope",
-                 StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1));
+    addChoice (ParamID::xSlope, "Linear Slope", StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 1);
     add (ParamID::motionRate, "Motion Rate", { 0.05f, 3.0f, 0.01f, 0.5f }, 0.4f,
          { [] (float v, int) { return String (v, 2) + " Hz"; }, number });
     const float xdef[3] = { 150.0f, 1200.0f, 6000.0f };
@@ -150,7 +155,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::bSpread (b), bn + " Spread", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::bLean (b),   bn + " Lean",   { -1.0f, 1.0f, 0.01f }, 0.0f, side);
         add (ParamID::bLevel (b),  bn + " Level",  { -12.0f, 12.0f, 0.1f }, 0.0f, db);
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::bOn (b), 1 }, bn + " Motion On", true));
+        addSwitch (ParamID::bOn (b), bn + " Motion On", true);
     }
 
     // Shaper: 3 bands
@@ -160,9 +165,8 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     for (int b = 0; b < 3; ++b)
     {
         const String bn = sName[b];
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "On"), 1 }, bn + " On", false));
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "Curve"), 1 }, bn + " Curve",
-                     StringArray { "Linear", "Soft Clip", "Hard Clip", "Tanh", "Sine Fold", "Tri Fold", "Tape" }, 1));
+        addSwitch (ParamID::sp (b, "On"), bn + " On", false);
+        addChoice (ParamID::sp (b, "Curve"), bn + " Curve", StringArray { "Linear", "Soft Clip", "Hard Clip", "Tanh", "Sine Fold", "Tri Fold", "Tape" }, 1);
         add (ParamID::sp (b, "Drive"), bn + " Drive", { 0.0f, 24.0f, 0.1f }, 0.0f, db);
         add (ParamID::sp (b, "Ceil"),  bn + " Ceiling", { -24.0f, 0.0f, 0.1f }, 0.0f, db);
         add (ParamID::sp (b, "AsymAmt"), bn + " Even Amount", { 0.0f, 1.0f, 0.01f }, 0.3f, pct);
@@ -171,7 +175,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "Mix"), bn + " Mix", { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
         add (ParamID::sp (b, "Out"), bn + " Output", { -12.0f, 12.0f, 0.1f }, 0.0f, db);
     }
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::clipOn, 1 }, "Ceiling On", false));
+    addSwitch (ParamID::clipOn, "Ceiling On", false);
     add (ParamID::clipCeil, "Ceiling", { -12.0f, 0.0f, 0.1f }, -0.3f, db);
 
     for (int i = 0; i < 4; ++i)
@@ -180,37 +184,34 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::nodeAmt (i),  "Node " + String (i + 1) + " Amount", { -1.0f, 1.0f, 0.01f }, defaultNodeAmt[(size_t) i], pct);
     }
 
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::delta, 1 }, "Delta", false));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::bypass, 1 }, "Bypass", false));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::cleanOn, 1 },   "Clean On", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::enhanceOn, 1 }, "Resynthesis On", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::motionOn, 1 },  "Motion On", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::satOn, 1 },     "Shaper On", true));
+    addSwitch (ParamID::delta, "Delta", false);
+    addSwitch (ParamID::bypass, "Bypass", false);
+    addSwitch (ParamID::cleanOn, "Clean On", true);
+    addSwitch (ParamID::enhanceOn, "Resynthesis On", true);
+    addSwitch (ParamID::motionOn, "Motion On", true);
+    addSwitch (ParamID::satOn, "Shaper On", true);
     // appended (1.2.0): default 0 keeps every existing project and preset bit-identical
     add (ParamID::masking, "Masking", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     // appended (1.3.0)
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::liveMode, 1 }, "Live (Low Latency)", false));
+    addSwitch (ParamID::liveMode, "Live (Low Latency)", false);
     // appended (1.4.0): TRANSIENT tab, off by default
     const Text signedPct { [] (float v, int) { return (wholePercent (v) > 0 ? "+" : "") + String (wholePercent (v)) + " %"; }, percent };
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::declickOn, 1 }, "De-Click On", false));
+    addSwitch (ParamID::declickOn, "De-Click On", false);
     add (ParamID::declickAmt,  "De-Click Amount",      { 0.0f, 1.0f, 0.01f }, 0.7f, pct);
     add (ParamID::declickSens, "De-Click Sensitivity", { 0.0f, 1.0f, 0.01f }, 0.5f, pct);
     // appended (1.5): SHAPER hub / MATRIX view, per band. Defaults are neutral (= 1.4 sound).
     for (int b = 0; b < 3; ++b)
     {
         const String bn = sName[b];
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynOn"), 1 }, bn + " Dynamics On", false));
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynDir"), 1 }, bn + " Dynamics Direction",
-                     StringArray { "Downward", "Upward", "Dual", "Expand" }, 0));
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynSpeed"), 1 }, bn + " Dynamics Speed",
-                     StringArray { "Slow", "Medium", "Fast" }, 1));
+        addSwitch (ParamID::sp (b, "DynOn"), bn + " Dynamics On", false);
+        addChoice (ParamID::sp (b, "DynDir"), bn + " Dynamics Direction", StringArray { "Downward", "Upward", "Dual", "Expand" }, 0);
+        addChoice (ParamID::sp (b, "DynSpeed"), bn + " Dynamics Speed", StringArray { "Slow", "Medium", "Fast" }, 1);
         add (ParamID::sp (b, "DynThr"),   bn + " Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, db);
         add (ParamID::sp (b, "DynRatio"), bn + " Ratio", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f, oneTo);
         add (ParamID::sp (b, "DynAtt"),   bn + " Attack", { 0.1f, 100.0f, 0.01f, 0.35f }, 10.0f,
              { [] (float v, int) { return (v < 9.95f ? String (v, 1) : String (juce::roundToInt (v))) + " ms"; }, number });
         add (ParamID::sp (b, "DynRel"),   bn + " Release", { 5.0f, 1000.0f, 0.1f, 0.35f }, 120.0f, ms);
-        p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "Harm"), 1 }, bn + " Harmonics",
-                     StringArray { "Odd", "Even", "Both" }, 0));
+        addChoice (ParamID::sp (b, "Harm"), bn + " Harmonics", StringArray { "Odd", "Even", "Both" }, 0);
         add (ParamID::sp (b, "TrAtk"), bn + " Punch",  { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
         add (ParamID::sp (b, "TrSus"), bn + " Tail", { -1.0f, 1.0f, 0.01f }, 0.0f, signedPct);
         // 1.5.5: plain-language value texts (was "L/R", "100 % M", "Full", "40 % T")
@@ -232,8 +233,8 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     for (int b = 0; b < 3; ++b)
     {
         const String bn = sName[b];
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoAtt"), 1 }, bn + " Auto Attack", true));
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynAutoRel"), 1 }, bn + " Auto Release", true));
+        addSwitch (ParamID::sp (b, "DynAutoAtt"), bn + " Auto Attack", true);
+        addSwitch (ParamID::sp (b, "DynAutoRel"), bn + " Auto Release", true);
         add (ParamID::sp (b, "DynUpRatio"), bn + " Upward Ratio (Dual)", { 1.0f, 20.0f, 0.01f, 0.4f }, 2.0f, oneTo);
     }
     // appended (1.5.2): upward floor - below it the upward lift fades out (no noise / silence pumped up)
@@ -241,23 +242,22 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "DynFloor"), String (sName[b]) + " Upward Floor", { -90.0f, -20.0f, 0.1f }, -60.0f,
              { [] (float v, int) { return String (juce::roundToInt (v)) + " dB"; }, number });
     // appended (EasyAudio 1.0.2): level-matched A/B. Off by default: bypass stays bit-exact.
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::abMatch, 1 }, "A/B Match", false));
+    addSwitch (ParamID::abMatch, "A/B Match", false);
     // appended (EasyAudio 1.0.3): CLEAN hole fill, default 0 keeps every existing project and preset bit-identical
     add (ParamID::holeFill, "Hole Fill", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
     // appended (EasyAudio 1.0.4): LIVE has its own bass-mono filter: its minimum-phase side filter turns the phase of panned sources, a lower
     // corner and a gentler slope keep that small (the linear-phase normal mode has no such limit)
     add (ParamID::monoHzLive, "Mono Freq (LIVE)", { 20.0f, 300.0f, 1.0f, 0.5f }, 60.0f, hz);
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::monoSlopeLive, 1 }, "Mono Slope (LIVE)",
-                 StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 0));
+    addChoice (ParamID::monoSlopeLive, "Mono Slope (LIVE)", StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 0);
     // appended (Lite 1.1): harmonic EQ. The amounts are Low / Mid / High Harm in both modes. New instances start with the harmonic
     // EQ; states saved before 1.1 have no enhMode and are loaded as "Classic" (upgradeState).
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::enhMode, 1 }, "Harmonics Mode", StringArray { "Classic", "Harmonic EQ" }, 1));
+    addChoice (ParamID::enhMode, "Harmonics Mode", StringArray { "Classic", "Harmonic EQ" }, 1);
     add (ParamID::eqHarmLowHz,  "Harm EQ Low Freq",  { 60.0f, 500.0f, 1.0f, 0.5f }, 200.0f, hz);
     add (ParamID::eqHarmMidHz,  "Harm EQ Mid Freq",  { 300.0f, 6000.0f, 1.0f, 0.4f }, 900.0f, hz);
     add (ParamID::eqHarmHighHz, "Harm EQ High Freq", { 2000.0f, 14000.0f, 1.0f, 0.5f }, 4000.0f, hz);
     add (ParamID::eqHarmColor,  "Harm EQ Color", { 0.0f, 1.0f, 0.01f }, 0.35f, pct);
     // hearing model of CLEAN (masking, resonance search, hole fill). No control in the window; older states load as "Bark" (upgradeState).
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::earModel, 1 }, "Hearing Model", StringArray { "Bark (1.0)", "ERB" }, 1));
+    addChoice (ParamID::earModel, "Hearing Model", StringArray { "Bark (1.0)", "ERB" }, 1);
     // appended (Lite 1.1): dynamics range and the shape of PUNCH. Defaults = the 1.0 sound.
     for (int b = 0; b < 3; ++b)
     {
@@ -273,7 +273,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     for (int b = 0; b < 3; ++b)
     {
         const String bn = sName[b];
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynFloorLink"), 1 }, bn + " Upward Floor Follows Threshold", true));
+        addSwitch (ParamID::sp (b, "DynFloorLink"), bn + " Upward Floor Follows Threshold", true);
         add (ParamID::sp (b, "DynFloorGap"), bn + " Upward Floor Distance", { 0.0f, 40.0f, 0.1f }, 12.0f,
              { [] (float v, int) { return "T -" + String (juce::roundToInt (v)) + " dB"; }, distance });
     }

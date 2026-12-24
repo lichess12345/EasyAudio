@@ -1,3 +1,4 @@
+// CLEAN page: spectrum, reduction curve and the four WEIGHT nodes.
 #include "ReductionGraph.h"
 #include <cmath>
 

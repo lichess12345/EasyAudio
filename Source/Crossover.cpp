@@ -1,3 +1,4 @@
+// Band splitter: filter design (cepstrum, windowed FIR), partitioned convolution and the crossfade between two settings.
 #include "Crossover.h"
 #include "SimdMath.h"
 #include <algorithm>

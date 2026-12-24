@@ -1,3 +1,4 @@
+// RESYNTH -> MOTION -> SHAPER with switchable oversampling; every setting has the same latency.
 #include "CharacterChain.h"
 #include <cmath>
 

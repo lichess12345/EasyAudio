@@ -1,3 +1,4 @@
+// Draws knobs, sliders, buttons and menus.
 #include "Theme.h"
 
 using namespace ClarityColours;

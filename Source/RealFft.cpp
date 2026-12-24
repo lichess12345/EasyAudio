@@ -1,3 +1,4 @@
+// The only file that talks to the KFR FFT. Copies in and out of aligned memory and scales like JUCE.
 #include "RealFft.h"
 #include <kfr/base.hpp>
 #include <kfr/dft.hpp>

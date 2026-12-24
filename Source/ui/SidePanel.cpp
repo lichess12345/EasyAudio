@@ -1,3 +1,4 @@
+// LISTEN, CLEAN, ADVANCED and VOLUME on the right.
 #include "SidePanel.h"
 
 using namespace ClarityColours;

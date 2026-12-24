@@ -1,4 +1,5 @@
 #pragma once
+// Fixed delay for keeping parallel signal paths in time.
 #include <algorithm>
 #include <vector>
 

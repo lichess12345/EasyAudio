@@ -1,3 +1,4 @@
+// Shared helpers of all panels: create a control with its parameter, read and set values, draw panels.
 #include "Controls.h"
 #include <cmath>
 

@@ -1,3 +1,4 @@
+// RESYNTH: Sub, the classic exciter of 1.0 and Air Regen. The harmonic EQ is in HarmonicEq.cpp.
 #include "Enhancer.h"
 #include <cmath>
 

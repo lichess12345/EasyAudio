@@ -97,7 +97,13 @@ private:
     void buildWindows();
     void processFrame (const EngineParams& p);
     Glide mixGlide;
+    // gains of one frame: computeGains calls the steps below in this order
     void computeGains (const EngineParams& p);
+    void estimateTonesAndHits();
+    void smoothEnvelope (const EngineParams& p);
+    float risingLevel() const;
+    void updateReduction (const EngineParams& p, float onset);
+    void publishGains (const EngineParams& p, float hitAmount);
     float hitProtection (float amount);          // 0 = clean as set .. 1 = leave this frame alone
     void computeAudibility (float mH2, float mP2, const EarModel& e);   // fills `audible` (0 = masked .. 1 = clearly audible) per bin
     void addHoleFill (int c, float amount, const EarModel& e);           // 1.0.3: overlap-adds the fill noise of channel c to outFifo

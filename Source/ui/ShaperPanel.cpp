@@ -1,3 +1,4 @@
+// SHAPER page: three columns, one per band. Blocks that are off fold away (resized).
 #include "ShaperPanel.h"
 
 using namespace ClarityColours;

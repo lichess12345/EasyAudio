@@ -211,11 +211,7 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     ep.bypass = ep.bypass && bypassGlide.isAt (1.0f);
 
     const int n = buffer.getNumSamples();
-    if (n > lowBuf.getNumSamples())   // host sent a bigger block than announced
-    {
-        lowBuf.setSize (nch, n, false, false, true); highBuf.setSize (nch, n, false, false, true); dryBuf.setSize (nch, n, false, false, true);
-        dryTotalBuf.setSize (nch, n, false, false, true); dryWetBuf.setSize (nch, n, false, false, true);
-    }
+    if (n > lowBuf.getNumSamples()) growBuffers (nch, n);   // host sent a bigger block than announced
     // untouched input for the global bypass (before the input gain)
     for (int c = 0; c < nch; ++c) dryTotalBuf.copyFrom (c, 0, buffer, c, 0, n);
     dryTotal.process (dryTotalBuf.getArrayOfWritePointers(), nch, n);
@@ -243,6 +239,52 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = 0; c < nch; ++c) dryBuf.copyFrom (c, 0, buffer, c, 0, n);
     dryDelay.process (dryBuf.getArrayOfWritePointers(), nch, n);
 
+    runClean (buffer, nch, n, ep, cleanOn);
+    const bool wet = ! ep.bypass && ! ep.delta;
+
+    // TRANSIENT (1.4.0): de-click + shaper right after CLEAN; always runs its delay (constant latency)
+    transStage.process (buffer.getArrayOfWritePointers(), nch, n, currentTransient(), wet);
+
+    auto mp = currentMotion();
+    auto sp = currentShaper();
+    mp.filter.mode = sp.filter.mode = (clarity::XoverMode) route.filterMode;
+    mp.filter.slope = sp.filter.slope = route.filterSlope;
+    // Resynthesis + Motion + Shaper (constant latency for every setting)
+    chain.process (buffer, nch, route.lane, currentEnhance(), on (ParamID::enhanceOn), mp, sp, wet);
+
+    if (ep.bypass)                                 // global bypass: bit-exact, latency-matched dry
+        for (int c = 0; c < nch; ++c) buffer.copyFrom (c, 0, dryTotalBuf, c, 0, n);
+    abDryLoud.process (dryTotalBuf.getReadPointer (0), nch > 1 ? dryTotalBuf.getReadPointer (1) : nullptr, n);
+    if (ep.bypass)
+        applyAbMatch (buffer, nch, n, true, false);   // 1.0.2: level-matched A/B (no-op while MATCH is off)
+    else
+    {
+        if (wet) removeDc (buffer, nch, n);
+        processStereo (buffer, nch, n, wet);
+        if (wet && on (ParamID::autoGain)) applyAutoGain (buffer, nch, n);
+        else if (wet && agGain != 1.0f) releaseAutoGain (buffer, n);
+        agShownDb.store (juce::Decibels::gainToDecibels (agGain));
+        if (wet) applyWet (buffer, nch, n);
+        applyRouteFade (buffer, nch, n);
+        outGlide.process (buffer, nch, n, ep.outputDb);
+        applyAbMatch (buffer, nch, n, false, wet);     // measures the processed output, leaves it unchanged
+        if (! bypassGlide.isAt (0.0f))
+            fadeToBypass (buffer, nch, n, bypassTarget);
+    }
+    // CEILING: a true-peak guard at the very end (BS.1770 4x detection, smooth look-ahead gain), so nothing behind it can
+    // exceed the ceiling. Always runs its delay (constant latency); bypass and delta pass through it unchanged in level.
+    if (! ep.bypass)
+        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, wet && on (ParamID::clipOn), apvts.getRawParameterValue (ParamID::clipCeil)->load());
+    else
+        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, false, 0.0f);
+    capture.push (1, buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
+    outMeter.measure (buffer, nch, n);
+    outLoud.process (buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
+}
+
+// CLEAN with its on / off fades. dryBuf must hold the latency-matched input.
+void ClarityAudioProcessor::runClean (juce::AudioBuffer<float>& buffer, int nch, int n, const clarity::EngineParams& ep, bool cleanOn)
+{
     // CLEAN off: the spectral engines (FFT) are not computed at all; the latency-matched dry is used.
     // When it is switched back on the engines restart from silence and fade in once they are filled.
     if (cleanOn && ! ep.bypass)
@@ -286,62 +328,36 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             for (int c = 0; c < nch; ++c) buffer.clear (c, 0, n);
     }
     cleanWasOn = cleanOn && ! ep.bypass;
+}
 
-    const bool wet = ! ep.bypass && ! ep.delta;
+// AUTO GAIN was switched off: glides back to the unchanged level.
+void ClarityAudioProcessor::releaseAutoGain (juce::AudioBuffer<float>& buffer, int n)
+{
+    const float g0 = agGain;
+    agGain = 1.0f + (float) std::exp (-(double) n / (0.05 * getSampleRate())) * (agGain - 1.0f);
+    if (std::abs (agGain - 1.0f) < 1.0e-4f) agGain = 1.0f;
+    buffer.applyGainRamp (0, n, g0, agGain);
+    agCount = 0;                               // measures afresh when it comes back
+}
 
-    // TRANSIENT (1.4.0): de-click + shaper right after CLEAN; always runs its delay (constant latency)
-    transStage.process (buffer.getArrayOfWritePointers(), nch, n, currentTransient(), wet);
-
-    auto mp = currentMotion();
-    auto sp = currentShaper();
-    mp.filter.mode = sp.filter.mode = (clarity::XoverMode) route.filterMode;
-    mp.filter.slope = sp.filter.slope = route.filterSlope;
-    // Resynthesis + Motion + Shaper (constant latency for every setting)
-    chain.process (buffer, nch, route.lane, currentEnhance(), on (ParamID::enhanceOn), mp, sp, wet);
-
-    if (ep.bypass)                                 // global bypass: bit-exact, latency-matched dry
-        for (int c = 0; c < nch; ++c) buffer.copyFrom (c, 0, dryTotalBuf, c, 0, n);
-    abDryLoud.process (dryTotalBuf.getReadPointer (0), nch > 1 ? dryTotalBuf.getReadPointer (1) : nullptr, n);
-    if (ep.bypass)
-        applyAbMatch (buffer, nch, n, true, false);   // 1.0.2: level-matched A/B (no-op while MATCH is off)
-    else
+// Crossfade between the processed sound and the untouched input while Bypass is switched.
+void ClarityAudioProcessor::fadeToBypass (juce::AudioBuffer<float>& buffer, int nch, int n, float target)
+{
+    for (int i = 0; i < n; ++i)
     {
-        if (wet) removeDc (buffer, nch, n);
-        processStereo (buffer, nch, n, wet);
-        if (wet && on (ParamID::autoGain)) applyAutoGain (buffer, nch, n);
-        else if (wet && agGain != 1.0f)                // switched off: glide back to the unchanged level
+        const float w = bypassGlide.step (target);
+        for (int c = 0; c < nch; ++c)
         {
-            const float g0 = agGain;
-            agGain = 1.0f + (float) std::exp (-(double) n / (0.05 * getSampleRate())) * (agGain - 1.0f);
-            if (std::abs (agGain - 1.0f) < 1.0e-4f) agGain = 1.0f;
-            buffer.applyGainRamp (0, n, g0, agGain);
-            agCount = 0;                               // measures afresh when it comes back
+            float& s = buffer.getWritePointer (c)[i];
+            s += w * (dryTotalBuf.getSample (c, i) * abGain - s);
         }
-        agShownDb.store (juce::Decibels::gainToDecibels (agGain));
-        if (wet) applyWet (buffer, nch, n);
-        applyRouteFade (buffer, nch, n);
-        outGlide.process (buffer, nch, n, ep.outputDb);
-        applyAbMatch (buffer, nch, n, false, wet);     // measures the processed output, leaves it unchanged
-        if (! bypassGlide.isAt (0.0f))
-            for (int i = 0; i < n; ++i)
-            {
-                const float w = bypassGlide.step (bypassTarget);
-                for (int c = 0; c < nch; ++c)
-                {
-                    float& s = buffer.getWritePointer (c)[i];
-                    s += w * (dryTotalBuf.getSample (c, i) * abGain - s);
-                }
-            }
     }
-    // CEILING: a true-peak guard at the very end (BS.1770 4x detection, smooth look-ahead gain), so nothing behind it can
-    // exceed the ceiling. Always runs its delay (constant latency); bypass and delta pass through it unchanged in level.
-    if (! ep.bypass)
-        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, wet && on (ParamID::clipOn), apvts.getRawParameterValue (ParamID::clipCeil)->load());
-    else
-        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, false, 0.0f);
-    capture.push (1, buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
-    outMeter.measure (buffer, nch, n);
-    outLoud.process (buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
+}
+
+void ClarityAudioProcessor::growBuffers (int nch, int n)
+{
+    lowBuf.setSize (nch, n, false, false, true); highBuf.setSize (nch, n, false, false, true); dryBuf.setSize (nch, n, false, false, true);
+    dryTotalBuf.setSize (nch, n, false, false, true); dryWetBuf.setSize (nch, n, false, false, true);
 }
 
 int ClarityAudioProcessor::laneForTarget (int target, double sampleRate) noexcept

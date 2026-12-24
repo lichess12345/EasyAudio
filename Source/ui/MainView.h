@@ -1,4 +1,5 @@
 #pragma once
+// The whole window at its base size: arranges the panels, tabs and header. No parameter logic.
 #include "AnalyzerView.h"
 #include "MeterStrip.h"
 #include "MotionPanel.h"

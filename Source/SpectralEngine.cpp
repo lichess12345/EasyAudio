@@ -1,3 +1,4 @@
+// CLEAN: STFT -> computeGains -> inverse STFT, plus Hole Fill. Signal flow of one frame: processFrame.
 #include "SpectralEngine.h"
 #include "SimdMath.h"
 #include "Erb.h"
@@ -340,9 +341,27 @@ void SpectralEngine::findNewEnergy()
     }
 }
 
+// Gains of one frame. Each step below fills the arrays the next one reads.
 void SpectralEngine::computeGains (const EngineParams& p)
 {
-    const float hopSec = (float) hop / (float) sr;
+    estimateTonesAndHits();                        // mag -> harm, perc
+    smoothEnvelope (p);                            // magDb -> envDb
+
+    // broadband onset (transient protection)
+    const float onset = p.erbModel ? 0.0f : clamp01 ((risingLevel() - 2.0f) / 6.0f) * clamp01 (p.transient);   // 1.0: artifact part only
+    const float hitAmount = p.erbModel ? hitProtection (p.transient) : 0.0f;                                // 1.1: both parts
+    if (hitAmount > 0.0f) findNewEnergy();
+
+
+    updateReduction (p, onset);                    // -> redSmooth: wanted reduction, smoothed over time
+    publishGains (p, hitAmount);                   // -> gains, redDb and the display
+
+    std::copy (magDb.begin(), magDb.end(), prevMagDb.begin());
+}
+
+// HPSS: a tone is steady over time, a hit is broad over frequency.
+void SpectralEngine::estimateTonesAndHits()
+{
     const size_t nb = (size_t) numBins;
 
     // --- harmonic estimate: median over time ---------------------------------
@@ -366,10 +385,13 @@ void SpectralEngine::computeGains (const EngineParams& p)
         std::nth_element (scratch.begin(), scratch.begin() + len / 2, scratch.begin() + len);
         perc[(size_t) k] = scratch[(size_t) len / 2];
     }
+}
 
-    // --- smoothed spectral envelope for resonance detection -------------------
+// Local average of the spectrum; what sticks out of it is a resonance.
+void SpectralEngine::smoothEnvelope (const EngineParams& p)
+{
     prefix[0] = 0.0f;
-    for (size_t k = 0; k < nb; ++k) prefix[k + 1] = prefix[k] + magDb[k];
+    for (size_t k = 0; k < (size_t) numBins; ++k) prefix[k + 1] = prefix[k] + magDb[k];
     // half width: 3.2 .. 0.75 ERB (1.0: 35 .. 8 % of the frequency - the same above 500 Hz, narrower in the bass)
     const float widthFrac = 0.35f + (0.08f - 0.35f) * clamp01 (p.resSelectivity);
     const float widthErb = (3.2f + (0.75f - 3.2f) * clamp01 (p.resSelectivity)) * (float) ((double) fftSize / sr);
@@ -379,15 +401,22 @@ void SpectralEngine::computeGains (const EngineParams& p)
         const int a = std::max (0, k - w), b = std::min (numBins - 1, k + w);
         envDb[(size_t) k] = (prefix[(size_t) b + 1] - prefix[(size_t) a]) / (float) (b - a + 1);
     }
+}
 
-    // --- broadband onset (transient protection) -------------------------------
+// Mean rise of the level against the last frame in dB, all audible bins above 200 Hz.
+float SpectralEngine::risingLevel() const
+{
     float fluxSum = 0.0f; int fluxN = 0;
-    for (size_t k = 0; k < nb; ++k)
+    for (size_t k = 0; k < (size_t) numBins; ++k)
         if (binHz[k] > 200.0f && magDb[k] > -80.0f) { fluxSum += std::max (0.0f, magDb[k] - prevMagDb[k]); ++fluxN; }
-    const float frameFlux = fluxN > 0 ? fluxSum / (float) fluxN : 0.0f;
-    const float onset = p.erbModel ? 0.0f : clamp01 ((frameFlux - 2.0f) / 6.0f) * clamp01 (p.transient);   // 1.0: artifact part only
-    const float hitAmount = p.erbModel ? hitProtection (p.transient) : 0.0f;                                // 1.1: both parts
-    if (hitAmount > 0.0f) findNewEnergy();
+    return fluxN > 0 ? fluxSum / (float) fluxN : 0.0f;
+}
+
+// Wanted reduction per bin: artifact residual (neither tone nor hit) + resonances, soft knee, attack / release.
+void SpectralEngine::updateReduction (const EngineParams& p, float onset)
+{
+    const float hopSec = (float) hop / (float) sr;
+    const size_t nb = (size_t) numBins;
 
     // level gates relative to the loudest bin (quiet HF content of real masters sits far below -80 dBFS/bin)
     float frameMax = -140.0f;
@@ -459,8 +488,11 @@ void SpectralEngine::computeGains (const EngineParams& p)
         const float coef = target > redSmooth[k] ? atk : rel;
         redSmooth[k] = target + coef * (redSmooth[k] - target);
     }
+}
 
-    // Light smoothing across frequency, then gains (+ brightness shelf)
+// Light smoothing across frequency, then gains (+ brightness shelf). The display buffer is swapped at the end.
+void SpectralEngine::publishGains (const EngineParams& p, float hitAmount)
+{
     auto& disp = display[1 - displayIdx.load (std::memory_order_relaxed)];
     float maxRed = 0.0f;
     for (int k = 0; k < numBins; ++k)
@@ -488,8 +520,6 @@ void SpectralEngine::computeGains (const EngineParams& p)
     displayIdx.store (1 - displayIdx.load (std::memory_order_relaxed), std::memory_order_release);
     displayVersion.fetch_add (1, std::memory_order_release);
     maxReductionDisplay.store (maxRed);
-
-    std::copy (magDb.begin(), magDb.end(), prevMagDb.begin());
 }
 
 void SpectralEngine::addHoleFill (int c, float amount, const EarModel& e)

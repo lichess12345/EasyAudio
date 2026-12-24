@@ -40,7 +40,7 @@ input ─► Volume In ─► CLEAN (STFT engine[s]) ─► DE-CLICK ─► Char
 | `Parameters.h/.cpp` | `ParamID` (all IDs) and `createLayout` (names, ranges, defaults, and `Text`: how a value is shown and how typed text is read back). IDs are part of saved projects and never change. |
 | `ParameterPointers.h` | Direct access to the values of all numbered parameters (per band, node, channel), looked up once when the plugin is created: building their IDs takes heap memory, which the audio thread must not do. A new numbered parameter gets a member here. |
 | `Presets.cpp` | Factory presets, user presets, saved state. `upgradeState`: a state without `enhMode` / `earModel` is from 1.0 and keeps the 1.0 sound. |
-| `PluginProcessor.*` | Reads the parameters into the parameter structs (`current*()`), stage order (`processBlock`, `processClean`, `removeDc`, `processStereo`, `applyAutoGain`), oversampling `laneForTarget`, latency bookkeeping, bit-exact bypass. |
+| `PluginProcessor.*` | Reads the parameters into the parameter structs (`current*()`), stage order (`processBlock`, `runClean` = `processClean` with its fades, `removeDc`, `processStereo`, `applyAutoGain`), oversampling `laneForTarget`, latency bookkeeping, bit-exact bypass. |
 | `PluginEditor.*` | Host window only: scales `ClarityMainView` (1060x740) with a fixed aspect ratio. |
 | `ui/*` | The window, one file per part - see *The window* below. |
 
@@ -66,6 +66,9 @@ input ─► Volume In ─► CLEAN (STFT engine[s]) ─► DE-CLICK ─► Char
 | change a factory preset | `Presets.cpp` |
 | change colours or the look of all knobs | `ui/Theme.*` |
 | add a source file | `PLUGIN_SOURCES` in `CMakeLists.txt` (plugin and tests share it) |
+| change how strongly CLEAN reduces | `SpectralEngine::computeGains`: five named steps, each documented above its function |
+| test something in the whole plugin | a new `{ }` block in `Tests/ProcessorTest.cpp`; for the window `Tests/WindowTest.cpp` |
+| measure or compare versions | `ClaritySnapshot` (options at the top of `Tests/Snapshot.cpp`) |
 
 ## Design rules used throughout
 1. **Constant latency.** Every optional path is replaced by a delay of identical length when inactive; FIR splitters keep running so switching never drops audio.

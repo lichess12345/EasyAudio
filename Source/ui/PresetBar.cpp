@@ -1,3 +1,4 @@
+// Preset name, menu, previous / next and SAVE.
 #include "PresetBar.h"
 
 PresetBar::PresetBar (ClarityAudioProcessor& p) : proc (p)

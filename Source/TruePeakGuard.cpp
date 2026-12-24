@@ -1,3 +1,4 @@
+// CEILING: finds peaks between the samples and turns the level down smoothly ahead of them.
 #include "TruePeakGuard.h"
 #include "SimdMath.h"
 #include <algorithm>

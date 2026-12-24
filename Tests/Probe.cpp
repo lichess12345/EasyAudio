@@ -1,3 +1,4 @@
+// Developer tool: prints measurements of the CLEAN engine. Not part of the automatic tests.
 #include "SpectralEngine.h"
 #include <cmath>
 #include <random>

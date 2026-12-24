@@ -1,3 +1,4 @@
+// ANALYZER page: curves, AI CHECK row, stereo section and the draggable Mid/Side EQ.
 #include "AnalyzerView.h"
 #include <cmath>
 

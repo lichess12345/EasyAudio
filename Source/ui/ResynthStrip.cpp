@@ -1,3 +1,4 @@
+// RESYNTH knobs and the frequency fields below them.
 #include "ResynthStrip.h"
 
 using namespace ui;

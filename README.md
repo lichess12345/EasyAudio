@@ -15,11 +15,11 @@
 | Resolution, oversampling, band filter | always visible (band filter on two pages) | behind **QUALITY** |
 | CLEAN fine settings | always visible | **ADVANCED**, folded; the line shows how many were changed |
 
-MOTION, the saturation and the stereo tools are the same code as in EasyAudio 1.0.4. **New in Lite 1.1:** RESYNTH as a harmonic EQ, the ERB hearing scale and Keep Punch in CLEAN, EXPAND and RANGE in the dynamics, the shape of the PUNCH, Tape saturation, Wet for the whole plugin, CEILING and controls that move without steps. Projects saved with Lite 1.0 keep their sound until you click to update. Both plugins can be installed side by side: Lite has its own plugin IDs and its own preset folder. Projects do not switch from one to the other.
+MOTION, the saturation and the stereo tools are the same code as in EasyAudio 1.0.4. **New in Lite 1.1:** RESYNTH as a harmonic EQ, the ERB hearing scale and Keep Punch in CLEAN, EXPAND and RANGE in the dynamics, the shape of the PUNCH, Tape saturation, Wet for the whole plugin, CEILING and controls that move without steps. All changes: [CHANGELOG.md](CHANGELOG.md). Projects saved with Lite 1.0 keep their sound until you click to update. Both plugins can be installed side by side: Lite has its own plugin IDs and its own preset folder. Projects do not switch from one to the other.
 
 This is the `lite` branch; the `main` branch holds EasyAudio and the full development history.
 
-Built with JUCE 8 (C++17), CMake. Latency 156.8 ms (LIVE mode 15.9 ms) at 48 kHz.
+Built with JUCE 8 and KFR 7 (FFT), CMake. Latency 156.8 ms (LIVE mode 15.9 ms) at 48 kHz.
 
 > Made by a musician together with an AI coding agent. Every DSP block is self-contained, documented and covered by
 > offline tests. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`AGENTS.md`](AGENTS.md).
@@ -54,6 +54,7 @@ git clone --branch 8.0.4 --depth 1 https://github.com/juce-framework/JUCE.git JU
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --target ClarityXL_VST3
 ```
+Compilers: Windows Clang (`cmake -A x64 -T ClangCL ...`; it also builds with MSVC, but KFR is then much slower), Linux GCC 12 or later, macOS Xcode. CMake fetches KFR.
 
 ### Tests (Linux, headless)
 ```bash
@@ -62,7 +63,7 @@ cmake --build build-test -j4
 ./build-test/ClarityEngineTest_artefacts/Release/ClarityEngineTest        # spectral engine
 ./build-test/ClarityEnhanceTest_artefacts/Release/ClarityEnhanceTest      # crossovers, motion, shaper, chain
 ./build-test/ClaritySnapshot_artefacts/Release/ClaritySnapshot --proctest # full processor: bypass, latency, auto gain, M/S EQ ...
-./build-test/ClaritySnapshot_artefacts/Release/ClaritySnapshot --bench    # CPU
+./build-test/ClaritySnapshot_artefacts/Release/ClaritySnapshot --bench 0  # CPU load with factory preset 0
 ./build-test/ClaritySnapshot_artefacts/Release/ClaritySnapshot out.png 0 tabAnalyzer   # UI screenshot
 ./build-test/ClarityTransientTest   # loudness (BS.1770), true peak, de-click, transient shaper
 ```

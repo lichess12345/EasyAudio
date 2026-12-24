@@ -193,7 +193,7 @@ if(CLARITY_BUILD_TESTS)
     if (MSVC)
         target_link_options(ClaritySnapshot PRIVATE /STACK:16777216)   # the self-test keeps many processors on the stack (default: 1 MB)
     endif()
-    target_sources(ClaritySnapshot PRIVATE ${PLUGIN_SOURCES} Tests/Snapshot.cpp)
+    target_sources(ClaritySnapshot PRIVATE ${PLUGIN_SOURCES} Tests/Snapshot.cpp Tests/ProcessorTest.cpp Tests/WindowTest.cpp)
     target_include_directories(ClaritySnapshot PRIVATE Source)
     target_compile_definitions(ClaritySnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
         JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0

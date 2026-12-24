@@ -1,3 +1,4 @@
+// Chooses the vector kernels for this CPU once, at the first call.
 #include "SimdMath.h"
 #include <kfr/base.hpp>
 

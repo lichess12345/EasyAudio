@@ -1,3 +1,4 @@
+// Self-test of the sound stages after CLEAN: crossovers, MOTION, SHAPER, RESYNTH, stereo and the whole chain.
 #include <functional>
 #include "Enhancer.h"
 #include "MotionStage.h"

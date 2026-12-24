@@ -1,3 +1,5 @@
+// SHAPER: per band transient shaper -> dynamics -> saturation -> output. The curves and their antiderivatives (ADAA) come first,
+// then the stages.
 #include "Shaper.h"
 #include <cmath>
 

@@ -23,6 +23,19 @@ Every block can be switched off; a block that is off costs no CPU and leaves the
 
 ![The CLEAN tab with the reduction curve, the RESYNTH strip (bottom) and the right panel](img/clean.png)
 
+## 1.1 New in version 1.1
+
+- **RESYNTH** is one harmonic EQ: Low, Mid and High add harmonics instead of level (section 7.1).
+- **CLEAN**: **Keep Punch** lets the attack of drums through (section 6.2), **Mix** next to Strength cleans in parallel, and the
+  detection follows the filter widths of human hearing.
+- **SHAPER**: **EXPAND** and **RANGE** in the dynamics, **FOCUS / LENGTH / SOFT** for the shape of the punch, **UP FLOOR** can follow
+  the threshold, new saturation **Tape** (section 9).
+- **Wet** for the whole plugin (section 5.2) and **CEILING**, a true-peak limit at the very end (section 5.3).
+- Controls move without steps (section 5.4), and typed values are read correctly (section 5).
+- Every control exists once. Projects saved with 1.0 keep their sound until you click to update (section 7.2).
+
+The complete list is in `CHANGELOG.md` in the download.
+
 # 2. Installation
 
 Download the zip for your system from the GitHub **Releases** page
@@ -95,6 +108,10 @@ Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOT
 | VOLUME | **In / Out**. **Wet** (original / processed sound of the whole plugin, section 5.2). **CEILING** (highest level that leaves the plugin, section 5.3). **AUTO GAIN** takes out the level change made by the processing. **LINK** moves Out the opposite way when you turn In (and vice versa): drive the plugin harder without getting louder. Automation and presets are never changed by LINK. |
 
 Hover over any control to see a tooltip that explains it.
+
+**Typing a value:** double-click a number. The unit is optional and a comma works like a point: `5 %` or `5`, `2.5 kHz`,
+`2.5k` or `2500`, `-6 dB`, `1:4` or `4` for a ratio, `L 30` or `-30` for the balance. The same works where the DAW lets you type
+parameter values.
 
 ## 5.1 Level-matched A/B (MATCH)
 
@@ -427,7 +444,8 @@ Good to know:
 
 # 14. Credits and license
 
-- Gain computer from **mmCompressor** (same author, AGPL-3.0). CLAP via **clap-juce-extensions** (MIT).
+- Gain computer from **mmCompressor** (same author, AGPL-3.0). CLAP via **clap-juce-extensions** (MIT). FFT and vector
+  math: **KFR** 7.3.0 (GPL 2 or later, used here under GPL 3).
 - Ideas and algorithms are credited in the README and `docs/ARCHITECTURE.md` (HPSS, Johnston masking model,
   Giannoulis/Massberg/Reiss automatic attack and release, asymmetric STFT windows, ADAA).
 - All product names mentioned in the documentation are trademarks of their owners; EasyAudio is not affiliated

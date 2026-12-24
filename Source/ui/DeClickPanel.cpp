@@ -1,3 +1,4 @@
+// DE-CLICK block in the side panel.
 #include "DeClickPanel.h"
 
 using namespace ui;

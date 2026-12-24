@@ -187,7 +187,7 @@ jobs:
             macOS)   cp -R "$ART/Standalone/${PRODUCT_NAME}.app" "$STAGE/Standalone/" ;;
             Linux)   cp "$ART/Standalone/${PRODUCT_NAME}" "$STAGE/Standalone/" ;;
           esac
-          cp LICENSE README.md "$STAGE/" 2>/dev/null || true
+          cp LICENSE README.md CHANGELOG.md "$STAGE/" 2>/dev/null || true
           mkdir -p "$STAGE/Manual/img"   # user manual (PDF) + the screenshots it uses
           cp docs/EasyAudio-Lite-Manual.pdf "$STAGE/Manual/" 2>/dev/null || true
           cp docs/img/*.png "$STAGE/Manual/img/" 2>/dev/null || true

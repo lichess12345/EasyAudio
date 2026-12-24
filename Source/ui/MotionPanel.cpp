@@ -1,3 +1,4 @@
+// MOTION page: four columns, one per band.
 #include "MotionPanel.h"
 
 using namespace ClarityColours;

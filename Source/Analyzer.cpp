@@ -1,3 +1,4 @@
+// Capture ring, spectrum curves and AI CHECK. Only AnalyzerCapture::push runs on the audio thread.
 #include "Analyzer.h"
 #include "Erb.h"
 #include <algorithm>

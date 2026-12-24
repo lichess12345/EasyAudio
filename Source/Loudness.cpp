@@ -1,3 +1,4 @@
+// LUFS and true-peak meter after ITU-R BS.1770-4. No JUCE.
 #include "Loudness.h"
 #include "SimdMath.h"
 #include <algorithm>

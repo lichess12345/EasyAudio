@@ -11,6 +11,7 @@
 - **Linear-phase EQ curves:** build a magnitude lambda and call `BandSplitter::designFromMagnitude`; analog prototypes can be evaluated directly (no bilinear cramping, works above Nyquist corners such as a 40 kHz air band).
 - Windows path assumptions live only in `Build-Windows.bat`.
 - **SIMD:** hot loops go through `SimdMath.h` (KFR vector types in `SimdKernels.cpp`, AVX2/FMA at runtime). FFTs use `RealFft` (KFR inside), not `juce::dsp::FFT`. Include KFR headers only in files of the library `clarity_math`: they need C++20.
+- **Readable code:** every file starts with one or two lines that say what it does; functions have one job and a name that tells it; comments in English explain *why*. Before and after a pure clean-up, `ClaritySnapshot --dump` must be bit-identical for all factory presets.
 - **State:** states without `enhMode` / `earModel` come from Lite 1.0 and must stay bit-exact to it (compare `ClaritySnapshot --dump` of both versions with `enhMode=0 earModel=0`).
 - **Shaper hub:** a band that is hub-neutral (`ShapeBand::hubNeutral()`) must take the old `shapeBand` path so a neutral band is bit-exact. `Source/mmc/GainComputer` is shared with mmCompressor - fix bugs in both repos.
 - **Keep work safe:** push work in progress to a `*-wip` branch after every step; release by pushing to `lite` with `[release easyaudio-lite-vX.Y.Z]` in the commit message.

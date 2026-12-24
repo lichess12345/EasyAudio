@@ -1,3 +1,4 @@
+// Popup of the QUALITY button.
 #include "QualityPopup.h"
 
 using namespace ClarityColours;

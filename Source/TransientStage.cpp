@@ -1,3 +1,4 @@
+// DE-CLICK: finds and lowers metallic clicks; constant latency.
 #include "TransientStage.h"
 #include "SimdMath.h"
 #include <algorithm>

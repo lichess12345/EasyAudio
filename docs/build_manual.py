@@ -71,18 +71,21 @@ figcaption { font-size: 8.8pt; color: #5b6b7b; margin-top: 3px; }
 def add_page_numbers(pdf: Path, version: str):
     """Footer 'EasyAudio <version> - page n / N' on every page except the cover (wkhtmltopdf footers need patched Qt)."""
     import io
-    from pypdf import PdfReader, PdfWriter
+    from pypdf import PdfReader, PdfWriter, Transformation
     from reportlab.pdfgen import canvas
     reader = PdfReader(str(pdf)); writer = PdfWriter(); n = len(reader.pages)
     for i, src in enumerate(reader.pages):
         page = writer.add_page(src)   # pypdf 7: only pages of a writer can be merged into
         if i > 0:
             w, h = float(page.mediabox.width), float(page.mediabox.height)
-            buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(w, h))
+            buf = io.BytesIO(); c = canvas.Canvas(buf, pagesize=(w, h + 18)); c.translate(0, 18)   # the footer gets a strip of its own below the text
             c.setFont("Helvetica", 8); c.setFillGray(0.45)
-            c.drawCentredString(w / 2, 11, f"EasyAudio Lite {version}  -  page {i + 1} / {n}")
+            c.drawCentredString(w / 2, -6, f"EasyAudio Lite {version}  -  page {i + 1} / {n}")
             c.save(); buf.seek(0)
-            page.merge_page(PdfReader(buf).pages[0])
+            footer = PdfReader(buf).pages[0]
+            page.merge_transformed_page(footer, Transformation().translate(0, -18), over=True, expand=False)
+            for box in (page.mediabox, page.cropbox):
+                box.lower_left = (0, -18)
     writer.add_metadata({"/Title": f"EasyAudio Lite {version} - User Manual", "/Author": "EasyAudio contributors"})
     with open(pdf, "wb") as f:
         writer.write(f)
@@ -151,6 +154,9 @@ def main():
                           capture_output=True, text=True, check=True, cwd=DOCS).stdout
     body = re.sub(r"<header[\s\S]*?</header>", cover, body, count=1)   # pandoc title block -> cover page
     body = body.replace("</head>", f"<style>{CSS}</style></head>", 1)
+    # wkhtmltopdf ignores "page-break-after: avoid": keep headings on the page of what follows them
+    body = re.sub(r"((?:<h[12][^>]*>(?:(?!</h[12]>)[\s\S])*</h[12]>\s*)+(?:<figure>[\s\S]*?</figure>|<p>[\s\S]*?</p>|<pre>[\s\S]*?</pre>))",
+                  r'<div style="page-break-inside: avoid">\1</div>', body)
     tmp_html.write_text(body, encoding="utf-8")
     subprocess.run(["wkhtmltopdf", "--quiet", "--enable-local-file-access", "-s", "A4", "-B", "18mm",
                     "--footer-center", "EasyAudio Lite " + version + "  -  page [page] / [topage]", "--footer-font-size", "8",

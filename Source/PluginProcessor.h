@@ -1,4 +1,6 @@
 #pragma once
+// The plugin itself: reads the parameters, runs all stages in signal order (processBlock) and reports the latency.
+// The sound is made in the stage classes included below; this class only connects them.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "SpectralEngine.h"
 #include "CharacterChain.h"
@@ -160,10 +162,14 @@ private:
     int cleanWarmup() const noexcept { return livePrepared.load() ? engine.getLatencySamples()
                                                                   : engineLow.getLatencySamples() + split2k.getLatency(); }
     // processing stages (in signal order)
+    void growBuffers (int nch, int n);
+    void runClean (juce::AudioBuffer<float>&, int nch, int n, const clarity::EngineParams&, bool cleanOn);   // processClean + fades
     void processClean (juce::AudioBuffer<float>&, int nch, int n, const clarity::EngineParams&, bool cleanOn);
     void removeDc (juce::AudioBuffer<float>&, int nch, int n);
     void processStereo (juce::AudioBuffer<float>&, int nch, int n, bool apply);
     void applyAutoGain (juce::AudioBuffer<float>&, int nch, int n);
+    void releaseAutoGain (juce::AudioBuffer<float>&, int n);
+    void fadeToBypass (juce::AudioBuffer<float>&, int nch, int n, float target);
     juce::AudioBuffer<float> lowBuf, highBuf, dryBuf, dryTotalBuf, dryWetBuf;   // dryWetBuf: input after Volume In, in time with the output
     std::atomic<int> activeMode { 0 };
     clarity::AnalyzerCapture capture;

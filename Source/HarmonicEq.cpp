@@ -1,3 +1,4 @@
+// RESYNTH Low / Mid / High: harmonics from 48 narrow bands. Theory and layout: HarmonicEq.h.
 #include "HarmonicEq.h"
 #include "Erb.h"
 #include <algorithm>

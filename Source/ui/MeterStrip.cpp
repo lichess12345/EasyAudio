@@ -1,3 +1,4 @@
+// Input and output level meters.
 #include "MeterStrip.h"
 #include <cmath>
 

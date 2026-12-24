@@ -1,3 +1,4 @@
+// Arranges header, page, RESYNTH strip, meters and side panel.
 #include "MainView.h"
 
 using namespace ClarityColours;
