@@ -3,6 +3,7 @@
 // 4-term Blackman-Harris window (-92 dB sidelobes), selectable block size, fractional-octave
 // smoothing with interpolation, slope, exponential averaging and max hold (SPAN-style).
 
+#include "RealFft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <atomic>
@@ -66,7 +67,7 @@ private:
     static constexpr int order = 12, fftSize = 1 << order;
     void frame (const float* L, const float* R, double sampleRate);
     void finish();
-    juce::dsp::FFT fft { order };
+    RealFft fft { order };
     std::vector<float> window, bm, bs, fl, fr;
     long long readPos = -1;
     double eTotal = 0.0, eShimmer = 0.0, eBassM = 0.0, eBassS = 0.0, eMid = 0.0, eSide = 0.0, fogSum = 0.0;
@@ -100,7 +101,7 @@ public:
 private:
     void configure (int order);
     int order = 0, n = 0;
-    std::unique_ptr<juce::dsp::FFT> fft;
+    std::unique_ptr<RealFft> fft;
     std::vector<float> window, buf, power, prefix, pointHz, avg, hold;
     float windowSum = 1.0f;
     float minHz, maxHz;

@@ -84,3 +84,5 @@ All names are trademarks of their owners; this project is not affiliated with or
 
 ## License
 **AGPL-3.0** (required because the plugin links JUCE 8 under its AGPLv3 option). See `LICENSE`.
+
+FFT and vector math: [KFR](https://kfr.dev) 7.3.0, GPL 2 or later (used here under GPL 3).

@@ -1,5 +1,6 @@
 // Offline self-test for the Clarity-XL engine.
 #include "SpectralEngine.h"
+#include "SimdMath.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -418,14 +419,15 @@ int main()
         for (int n = 1; n <= 31; n += 2)
             for (int r = 0; r < 200; ++r)
             {
-                clarity::simd::F4 v[32]; std::vector<float> lane[4];
+                constexpr size_t len = 19;   // whole vectors and a rest
+                std::vector<float> rows[32], lane[len]; const float* p[32]; float m[len];
                 for (int i = 0; i < n; ++i)
                 {
-                    float t[4]; for (int l = 0; l < 4; ++l) { t[l] = std::round (nd (rng) * 4.0f); lane[l].push_back (t[l]); }   // with ties
-                    v[i] = clarity::simd::F4::load (t);
+                    for (auto& l : lane) { rows[i].push_back (std::round (nd (rng) * 4.0f)); l.push_back (rows[i].back()); }   // with ties
+                    p[i] = rows[i].data();
                 }
-                float m[4]; clarity::simd::median (v, n).store (m);
-                for (int l = 0; l < 4; ++l) { std::sort (lane[l].begin(), lane[l].end()); ok = ok && m[l] == lane[l][(size_t) n / 2]; }
+                clarity::simd::median (p, n, m, len);
+                for (size_t l = 0; l < len; ++l) { std::sort (lane[l].begin(), lane[l].end()); ok = ok && m[l] == lane[l][(size_t) n / 2]; }
             }
         std::printf ("[8]  SIMD median = sorted median  %s\n", ok ? "OK" : "FAIL");
         fails += ok ? 0 : 1;

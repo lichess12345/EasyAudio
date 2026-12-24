@@ -1,4 +1,5 @@
 #include "AmbienceSide.h"
+#include <cassert>
 #include <cmath>
 
 namespace clarity

@@ -65,7 +65,7 @@ void SpectrumComputer::configure (int newOrder)
 {
     order = std::clamp (newOrder, 10, 15);
     n = 1 << order;
-    fft = std::make_unique<juce::dsp::FFT> (order);
+    fft = std::make_unique<RealFft> (order);
     window.resize ((size_t) n);
     windowSum = 0.0f;
     constexpr double a0 = 0.35875, a1 = 0.48829, a2 = 0.14128, a3 = 0.01168;   // 4-term Blackman-Harris
