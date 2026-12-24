@@ -47,6 +47,7 @@ html, body { max-width: none !important; margin: 0 !important; padding: 0 6px !i
 body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1b2330; }
 h1 { color: #0f8f86; font-size: 19pt; border-bottom: 2px solid #2fd3c4; padding-bottom: 3px; margin-top: 26px; page-break-after: avoid; }
 h2 { color: #145c7a; font-size: 13.5pt; margin-top: 18px; page-break-after: avoid; }
+.keep { page-break-inside: avoid; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0 12px; font-size: 9.3pt; page-break-inside: auto; }
 tr { page-break-inside: avoid; }
 th { background: #13202e; color: #fff; text-align: left; padding: 4px 6px; }

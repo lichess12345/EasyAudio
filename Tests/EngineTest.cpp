@@ -1,6 +1,7 @@
 // Offline self-test for the Clarity-XL engine.
 #include "SpectralEngine.h"
 #include "SimdMath.h"
+#include "Analyzer.h"
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
@@ -430,6 +431,24 @@ int main()
                 for (size_t l = 0; l < len; ++l) { std::sort (lane[l].begin(), lane[l].end()); ok = ok && m[l] == lane[l][(size_t) n / 2]; }
             }
         std::printf ("[8]  SIMD median = sorted median  %s\n", ok ? "OK" : "FAIL");
+        fails += ok ? 0 : 1;
+    }
+    {   // [9] correlation per frequency: a tone in both channels = 1, inverted = -1, independent noise = 0, all at the same time
+        clarity::CorrelationSpectrum cs; const int n = cs.getBlockSize(); const double fs = 48000.0;
+        std::vector<float> l ((size_t) n), r ((size_t) n);
+        for (int b = 0; b < 200; ++b)
+        {
+            for (int i = 0; i < n; ++i)
+            {
+                const double t = (double) (b * n + i) / fs, two = 2.0 * 3.14159265358979;
+                const float same = 0.2f * (float) std::sin (two * 200.0 * t), opposite = 0.2f * (float) std::sin (two * 8000.0 * t);
+                l[(size_t) i] = same + opposite + 0.001f * nd (rng); r[(size_t) i] = same - opposite + 0.001f * nd (rng);
+            }
+            cs.analyse (l.data(), r.data(), fs, 0.95f);
+        }
+        auto at = [&] (float hz) { int k = 0; while (cs.hzAt (k) < hz) ++k; return cs.correlation (k); };
+        const bool ok = at (200.0f) > 0.99f && at (8000.0f) < -0.99f && std::abs (at (2000.0f)) < 0.15f;
+        std::printf ("[9]  correlation: same %.3f, inverted %.3f, independent %.3f  %s\n", at (200.0f), at (8000.0f), at (2000.0f), ok ? "OK" : "FAIL");
         fails += ok ? 0 : 1;
     }
     std::printf (fails == 0 ? "ALL TESTS PASSED\n" : "%d TEST(S) FAILED\n", fails);

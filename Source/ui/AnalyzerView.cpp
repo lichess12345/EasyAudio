@@ -40,14 +40,8 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
     knob (midVol, ParamID::midVol, "MID VOLUME", "Level of the mid (centre) signal, used by this project. For new work use WIDTH and Out.");
     knob (sideVol, ParamID::sideVol, "SIDE VOLUME", "Level of the whole side (stereo) signal, used by this project. For new work use WIDTH.");
     for (auto* c : { &midVol, &sideVol }) c->setVisible (false);
-    for (auto* b : { &eqMidBtn, &eqSideBtn })
-    {
-        b->setClickingTogglesState (true); b->setRadioGroupId (91); b->setComponentID ("block"); addAndMakeVisible (*b);
-        b->setTooltip ("Choose which EQ the points on the spectrum edit (linear phase): high pass - bell - low pass. Click a point = band on/off, drag = move (switches it on), mouse wheel on the bell = Q, double-click = reset.");
-    }
-    eqMidBtn.setToggleState (true, juce::dontSendNotification);
-    eqMidBtn.onClick  = [this] { if (eqMidBtn.getToggleState())  { eqTarget = 0; repaint(); } };
-    eqSideBtn.onClick = [this] { if (eqSideBtn.getToggleState()) { eqTarget = 1; repaint(); } };
+    addAndMakeVisible (eqStrip);
+    eqStrip.onTargetChanged = [this] { dragNode = hoverNode = -1; repaint(); };
     attach (*this, proc.apvts, monoSlope, ParamID::monoSlope, "Slope of the bass-mono filter. LIVE keeps its own value (default 12 dB/oct): its zero-latency filter "
             "turns the phase of panned sources, and a gentle slope keeps that small");
     attachBassMono (isOn (proc.apvts, ParamID::liveMode));
@@ -87,17 +81,17 @@ void AnalyzerView::resized()
     }
     int tx = top.getX() + 6 * (bw + 6) + 4;
     for (auto* t : { &showIn, &showOut, &showHold }) { t->setBounds (tx, top.getY() + 16, 56, 24); tx += 56; }
-    stereoArea = r.removeFromBottom (96);
+    stereoArea = r.removeFromBottom (138);
     {
         auto a = stereoArea.reduced (10, 6);
+        eqStrip.setBounds (a.removeFromTop (42));
         auto row1 = a.removeFromTop (42), row2 = a.withTrimmedTop (2);
         // name above, control below
         auto place = [] (Control& c, juce::Rectangle<int> cell) { c.label.setBounds (cell.removeFromTop (14)); c.slider.setBounds (cell.withTrimmedTop (1).withHeight (24).translated (-4, 0)); };
         auto button = [] (juce::Component& c, juce::Rectangle<int> cell) { c.setBounds (cell.withTrimmedTop (15).withHeight (24).withTrimmedRight (6)); };
         constexpr int leftWidth = 238;                      // buttons on the left, sliders on the right
-        auto left1 = row1.removeFromLeft (leftWidth), left2 = row2.removeFromLeft (leftWidth);
+        auto left1 = row1.removeFromLeft (leftWidth);
         button (stereoPower, left1.removeFromLeft (92)); button (mono, left1.removeFromLeft (62)); button (audition, left1);
-        button (eqMidBtn, left2.removeFromLeft (leftWidth / 2)); button (eqSideBtn, left2);
         button (monoSlope, row1.removeFromRight (104).translated (6, 0));
         place (monoAmt, row1.removeFromLeft (row1.getWidth() / 2).withTrimmedRight (6)); place (monoHz, row1.withTrimmedRight (6));
         std::vector<Control*> levels;
@@ -110,6 +104,7 @@ void AnalyzerView::resized()
     aiReset.setBounds (aiArea.getRight() - 58, aiArea.getY() + 9, 54, 22);
     r.removeFromBottom (2);
     plot = r.toFloat().reduced (30.0f, 4.0f).withTrimmedBottom (14.0f).withTrimmedLeft (4.0f);
+    corrArea = plot.removeFromBottom (26.0f).withTrimmedTop (3.0f);
 }
 
 float AnalyzerView::yForDb (float db) const
@@ -145,6 +140,7 @@ void AnalyzerView::timerCallback()
         if (showIn.getToggleState())  inSide.update (proc.getCapture(), 0, side, dt);
         if (showOut.getToggleState()) outSide.update (proc.getCapture(), 1, side, dt);
     }
+    correlation.update (proc.getCapture(), 1, std::max (300.0f, settings.avgMs), dt);
     aiIn.update (proc.getCapture(), 0);
     aiOut.update (proc.getCapture(), 1);
     repaint();
@@ -195,6 +191,42 @@ void AnalyzerView::paintAiCheck (juce::Graphics& g)
     }
 }
 
+// One column per frequency: up and green = safe in mono, down and red = cancels in mono.
+void AnalyzerView::paintCorrelation (juce::Graphics& g)
+{
+    g.setColour (bg.withAlpha (0.4f)); g.fillRect (corrArea);
+    const float zero = corrArea.getCentreY(), half = corrArea.getHeight() * 0.5f;
+    const juce::Colour good (0xff4cd486), wide (0xffffc24d);
+    for (int i = 0; i < correlation.size(); ++i)
+    {
+        if (! correlation.audible (i)) continue;
+        const float c = correlation.correlation (i);
+        const float x = xForHz (corrArea, correlation.hzAt (i)), next = i + 1 < correlation.size() ? xForHz (corrArea, correlation.hzAt (i + 1)) : corrArea.getRight();
+        g.setColour (c >= 0.0f ? wide.interpolatedWith (good, juce::jmin (1.0f, c * 2.0f)) : wide.interpolatedWith (warn, juce::jmin (1.0f, -c * 2.0f)));
+        const float y = zero - c * half;
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (x, juce::jmin (y, zero - 0.5f), next + 0.5f, juce::jmax (y, zero + 0.5f)));
+    }
+    g.setColour (panelLine.brighter (0.4f)); g.drawHorizontalLine ((int) zero, corrArea.getX(), corrArea.getRight());
+    g.setColour (textDim); g.setFont (plainFont (9.5f));
+    auto label = juce::Rectangle<float> (corrArea.getX() - 34, corrArea.getY() - 1, 30, corrArea.getHeight() + 2);
+    g.drawText ("+1", label.removeFromTop (12), juce::Justification::centredRight);
+    g.drawText ("-1", label.removeFromBottom (12), juce::Justification::centredRight);
+    if (corrArea.contains (mouse))
+    {
+        const float hz = hzForX (corrArea, mouse.x);
+        int best = 0;
+        while (best + 1 < correlation.size() && correlation.hzAt (best) < hz) ++best;
+        const float c = correlation.correlation (best);
+        const juce::String where = hz >= 1000.0f ? juce::String (hz / 1000.0f, 2) + " kHz" : juce::String (juce::roundToInt (hz)) + " Hz";
+        const juce::String meaning = ! correlation.audible (best) ? "silent" : c < -0.2f ? "cancels in mono" : c < 0.3f ? "wide" : "safe in mono";
+        auto box = juce::Rectangle<float> (mouse.x + 14, corrArea.getY() - 22, 250, 18);
+        if (box.getRight() > corrArea.getRight()) box.setX (mouse.x - 264);
+        g.setColour (bg.withAlpha (0.92f)); g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (text); g.setFont (plainFont (11.0f));
+        g.drawText (where + "   correlation " + juce::String (c, 2) + "   " + meaning, box, juce::Justification::centred);
+    }
+}
+
 static juce::String noteName (float hz)
 {
     if (hz <= 0) return {};
@@ -204,6 +236,72 @@ static juce::String noteName (float hz)
     static const char* names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
     return juce::String (names[((n % 12) + 12) % 12]) + juce::String (n / 12 - 1)
            + (cents >= 0 ? " +" : " ") + juce::String (cents) + "c";
+}
+
+// Mid/Side EQ curves (own scale: +-18 dB around the plot centre). A dynamic bell shows its range as an area and its gain at
+// this moment as the line.
+void AnalyzerView::paintEq (juce::Graphics& g)
+{
+    const juce::Colour sideCol (0xffffa94d);
+    const int eqTarget = eqStrip.target();
+    auto yFor = [this] (const clarity::MsEq& e, float hz, double share)
+    {
+        return yForGain (juce::jlimit (-24.0f, 24.0f, 20.0f * (float) std::log10 (std::max (1e-6, e.magnitudeAt (hz, share)))));
+    };
+    const auto sp = proc.currentStereo();
+    g.setColour (text.withAlpha (0.12f));
+    g.drawHorizontalLine ((int) yForGain (0.0f), plot.getX(), plot.getRight());
+    for (int c = 0; c < 2; ++c)
+    {
+        const auto& e = c == 0 ? sp.mid : sp.side;
+        const bool dynamic = e.isDynamic();
+        const double share = dynamic ? (std::pow (10.0, proc.bellGainDb (c) / 20.0) - 1.0) / (std::pow (10.0, e.bellGain / 20.0) - 1.0) : 1.0;
+        juce::Path pth, range;
+        if (dynamic) range.startNewSubPath (plot.getX(), yFor (e, minHz, 1.0));
+        for (int i = 0; i <= 300; ++i)
+        {
+            const float hz = minHz * std::pow (maxHz / minHz, (float) i / 300.0f);
+            const float x = xForHz (plot, hz), y = yFor (e, hz, share);
+            if (i == 0) pth.startNewSubPath (x, y); else pth.lineTo (x, y);
+            if (dynamic) range.lineTo (x, yFor (e, hz, 1.0));
+        }
+        if (dynamic)   // the area between no bell and the whole bell
+        {
+            for (int i = 300; i >= 0; --i) { const float hz = minHz * std::pow (maxHz / minHz, (float) i / 300.0f); range.lineTo (xForHz (plot, hz), yFor (e, hz, 0.0)); }
+            range.closeSubPath();
+        }
+        const juce::Colour col = c == 0 ? accent : sideCol;
+        if (dynamic) { g.setColour (col.withAlpha (c == eqTarget ? 0.22f : 0.10f)); g.fillPath (range); }
+        g.setColour (col.withAlpha (c == eqTarget ? 0.95f : 0.35f));
+        g.strokePath (pth, juce::PathStrokeType (c == eqTarget ? 2.2f : 1.2f));
+    }
+    const juce::Colour col = eqTarget == 0 ? accent : sideCol;
+    for (int nd = 0; nd < 3; ++nd)
+    {
+        const auto pt = nodePos (nd);
+        const bool off = ! nodeOn (nd);
+        const float rad = (nd == dragNode || nd == hoverNode) ? 7.5f : 5.5f;
+        g.setColour (col.withAlpha (0.25f)); g.fillEllipse (pt.x - rad - 3, pt.y - rad - 3, (rad + 3) * 2, (rad + 3) * 2);
+        g.setColour (off ? bg : col); g.fillEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2);
+        g.setColour (off ? col : bg); g.drawEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2, 1.5f);
+    }
+    if (const int nd = dragNode >= 0 ? dragNode : hoverNode; nd >= 0)
+    {
+        const char* names[3] = { "High Pass", "Bell", "Low Pass" };
+        auto* fp = proc.apvts.getParameter (ParamID::eq (eqTarget, nodeFreqId (nd)));
+        juce::String t = juce::String (eqTarget == 0 ? "MID " : "SIDE ") + names[nd] + (nodeOn (nd) ? "  " : " (OFF)  ") + (fp ? fp->getCurrentValueAsText() : juce::String());
+        if (nodeGainId (nd) != nullptr)
+            t << "  " << proc.apvts.getParameter (ParamID::eq (eqTarget, nodeGainId (nd)))->getCurrentValueAsText();
+        if (nd == 1) t << "  Q " << proc.apvts.getParameter (ParamID::eq (eqTarget, "BellQ"))->getCurrentValueAsText();
+        const auto& edited = eqTarget == 0 ? sp.mid : sp.side;
+        if (nd == 1 && edited.isDynamic()) t << "  now " << juce::String (proc.bellGainDb (eqTarget), 1) << " dB";
+        const auto pt = nodePos (nd);
+        auto box = juce::Rectangle<float> (pt.x + 12, pt.y - 24, 270, 18);
+        if (box.getRight() > plot.getRight()) box.setX (pt.x - 282);
+        g.setColour (bg.withAlpha (0.92f)); g.fillRoundedRectangle (box, 4.0f);
+        g.setColour (text); g.setFont (plainFont (11.0f));
+        g.drawText (t, box, juce::Justification::centred);
+    }
 }
 
 void AnalyzerView::paint (juce::Graphics& g)
@@ -221,7 +319,7 @@ void AnalyzerView::paint (juce::Graphics& g)
         g.setColour (grid); g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
         g.setColour (textDim);
         g.drawText (f >= 1000 ? juce::String ((int) (f / 1000)) + "k" : juce::String ((int) f),
-                    juce::Rectangle<float> (x - 20, plot.getBottom() + 1, 40, 13), juce::Justification::centred);
+                    juce::Rectangle<float> (x - 20, corrArea.getBottom() + 1, 40, 13), juce::Justification::centred);
     }
     for (float db = 0.0f; db >= bottomDb; db -= 6.0f)
     {
@@ -285,53 +383,7 @@ void AnalyzerView::paint (juce::Graphics& g)
             g.setColour (sideCol); g.strokePath (curve (outSide, outSide.curveDb(), false), juce::PathStrokeType (1.6f));
         }
     }
-    // Mid/Side EQ curves (own scale: +-18 dB around the plot centre)
-    if (stereoActive)
-    {
-        const auto sp = proc.currentStereo();
-        g.setColour (text.withAlpha (0.12f));
-        g.drawHorizontalLine ((int) yForGain (0.0f), plot.getX(), plot.getRight());
-        for (int c = 0; c < 2; ++c)
-        {
-            const auto& e = c == 0 ? sp.mid : sp.side;
-            juce::Path pth;
-            for (int i = 0; i <= 300; ++i)
-            {
-                const float hz = minHz * std::pow (maxHz / minHz, (float) i / 300.0f);
-                const float db = juce::jlimit (-24.0f, 24.0f, 20.0f * (float) std::log10 (std::max (1e-6, e.magnitude (hz))));
-                const float x = xForHz (plot, hz), y = yForGain (db);
-                if (i == 0) pth.startNewSubPath (x, y); else pth.lineTo (x, y);
-            }
-            const juce::Colour col = c == 0 ? accent : sideCol;
-            g.setColour (col.withAlpha (c == eqTarget ? 0.95f : 0.35f));
-            g.strokePath (pth, juce::PathStrokeType (c == eqTarget ? 2.2f : 1.2f));
-        }
-        const juce::Colour col = eqTarget == 0 ? accent : sideCol;
-        for (int nd = 0; nd < 3; ++nd)
-        {
-            const auto pt = nodePos (nd);
-            const bool off = ! nodeOn (nd);
-            const float rad = (nd == dragNode || nd == hoverNode) ? 7.5f : 5.5f;
-            g.setColour (col.withAlpha (0.25f)); g.fillEllipse (pt.x - rad - 3, pt.y - rad - 3, (rad + 3) * 2, (rad + 3) * 2);
-            g.setColour (off ? bg : col); g.fillEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2);
-            g.setColour (off ? col : bg); g.drawEllipse (pt.x - rad, pt.y - rad, rad * 2, rad * 2, 1.5f);
-        }
-        if (const int nd = dragNode >= 0 ? dragNode : hoverNode; nd >= 0)
-        {
-            const char* names[3] = { "High Pass", "Bell", "Low Pass" };
-            auto* fp = proc.apvts.getParameter (ParamID::eq (eqTarget, nodeFreqId (nd)));
-            juce::String t = juce::String (eqTarget == 0 ? "MID " : "SIDE ") + names[nd] + (nodeOn (nd) ? "  " : " (OFF)  ") + (fp ? fp->getCurrentValueAsText() : juce::String());
-            if (nodeGainId (nd) != nullptr)
-                t << "  " << proc.apvts.getParameter (ParamID::eq (eqTarget, nodeGainId (nd)))->getCurrentValueAsText();
-            if (nd == 1) t << "  Q " << proc.apvts.getParameter (ParamID::eq (eqTarget, "BellQ"))->getCurrentValueAsText();
-            const auto pt = nodePos (nd);
-            auto box = juce::Rectangle<float> (pt.x + 12, pt.y - 24, 230, 18);
-            if (box.getRight() > plot.getRight()) box.setX (pt.x - 242);
-            g.setColour (bg.withAlpha (0.92f)); g.fillRoundedRectangle (box, 4.0f);
-            g.setColour (text); g.setFont (plainFont (11.0f));
-            g.drawText (t, box, juce::Justification::centred);
-        }
-    }
+    if (stereoActive) paintEq (g);
     g.restoreState();
     if (ms)
     {
@@ -348,6 +400,8 @@ void AnalyzerView::paint (juce::Graphics& g)
         const float xm = xForHz (plot, mh);
         for (float y = plot.getY(); y < plot.getBottom(); y += 6.0f) g.drawVerticalLine ((int) xm, y, y + 3.0f);
     }
+
+    paintCorrelation (g);
 
     // legend
     g.setFont (boldFont (11.0f));
@@ -387,8 +441,8 @@ void AnalyzerView::refreshStereoState()
 {
     attachBassMono (isOn (proc.apvts, ParamID::liveMode));
     stereoActive = isOn (proc.apvts, ParamID::stereoOn);
-    for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &audition, (juce::Component*) &monoSlope,
-                                (juce::Component*) &eqMidBtn, (juce::Component*) &eqSideBtn }) setActive (*c, stereoActive);
+    for (juce::Component* c : { (juce::Component*) &mono, (juce::Component*) &audition, (juce::Component*) &monoSlope }) setActive (*c, stereoActive);
+    eqStrip.refresh (stereoActive);
     for (auto* c : { &width, &monoAmt, &monoHz, &balance, &midVol, &sideVol }) c->setActive (stereoActive);
     auto showIfUsed = [this] (Control& c, const char* id)
     {
@@ -413,8 +467,8 @@ const char* AnalyzerView::nodeOnId (int nd)
     static const char* ids[3] = { "HpOn", "BellOn", "LpOn" };
     return ids[juce::jlimit (0, 2, nd)];
 }
-bool AnalyzerView::nodeOn (int nd) const { return isOn (proc.apvts, ParamID::eq (eqTarget, nodeOnId (nd))); }
-void AnalyzerView::setNodeOn (int nd, bool on) { setValue (proc.apvts, ParamID::eq (eqTarget, nodeOnId (nd)), on ? 1.0f : 0.0f); }
+bool AnalyzerView::nodeOn (int nd) const { return isOn (proc.apvts, ParamID::eq (eqStrip.target(), nodeOnId (nd))); }
+void AnalyzerView::setNodeOn (int nd, bool on) { setValue (proc.apvts, ParamID::eq (eqStrip.target(), nodeOnId (nd)), on ? 1.0f : 0.0f); }
 const char* AnalyzerView::nodeGainId (int nd)
 {
     static const char* ids[3] = { nullptr, "BellGain", nullptr };
@@ -422,8 +476,8 @@ const char* AnalyzerView::nodeGainId (int nd)
 }
 juce::StringArray AnalyzerView::nodeDragIds (int nd) const
 {
-    juce::StringArray ids { ParamID::eq (eqTarget, nodeFreqId (nd)) };
-    if (nodeGainId (nd) != nullptr) ids.add (ParamID::eq (eqTarget, nodeGainId (nd)));
+    juce::StringArray ids { ParamID::eq (eqStrip.target(), nodeFreqId (nd)) };
+    if (nodeGainId (nd) != nullptr) ids.add (ParamID::eq (eqStrip.target(), nodeGainId (nd)));
     return ids;
 }
 juce::Point<float> AnalyzerView::nodePos (int nd) const
@@ -472,11 +526,11 @@ void AnalyzerView::mouseDoubleClick (const juce::MouseEvent& e)
     const int nd = hitNode (e.position);
     if (nd < 0) return;
     for (auto& id : nodeDragIds (nd)) setToDefault (proc.apvts, id);
-    if (nd == 1) setToDefault (proc.apvts, ParamID::eq (eqTarget, "BellQ"));
+    if (nd == 1) setToDefault (proc.apvts, ParamID::eq (eqStrip.target(), "BellQ"));
 }
 void AnalyzerView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
 {
     if (hitNode (e.position) != 1) return;
-    const auto id = ParamID::eq (eqTarget, "BellQ");
+    const auto id = ParamID::eq (eqStrip.target(), "BellQ");
     setValue (proc.apvts, id, value (proc.apvts, id) * std::pow (1.25f, w.deltaY * 4.0f));
 }

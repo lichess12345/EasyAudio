@@ -277,5 +277,18 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "DynFloorGap"), bn + " Upward Floor Distance", { 0.0f, 40.0f, 0.1f }, 12.0f,
              { [] (float v, int) { return "T -" + String (juce::roundToInt (v)) + " dB"; }, distance });
     }
+    // appended (Lite 1.2): Mid/Side EQ with a choice of phase and a dynamic bell. States without eqPhase stay linear (upgradeState).
+    addChoice (ParamID::eqPhase, "EQ Phase", StringArray { "Linear Phase", "Min Phase", "Analog", "Mixed" }, 3);
+    add (ParamID::eqSplitHz, "EQ Mixed Split", { 60.0f, 400.0f, 1.0f, 0.5f }, 160.0f, hz);
+    for (int c = 0; c < 2; ++c)
+    {
+        const String cn = c == 0 ? "Mid EQ " : "Side EQ ";
+        addSwitch (ParamID::eq (c, "BellDyn"), cn + "Bell Dynamic", false);
+        add (ParamID::eq (c, "BellThr"), cn + "Bell Threshold", { -80.0f, 0.0f, 0.1f }, -30.0f, db);
+        addSwitch (ParamID::eq (c, "BellAuto"), cn + "Bell Auto Times", true);
+        add (ParamID::eq (c, "BellAtt"), cn + "Bell Attack", { 0.1f, 100.0f, 0.01f, 0.35f }, 10.0f,
+             { [] (float v, int) { return (v < 9.95f ? String (v, 1) : String (juce::roundToInt (v))) + " ms"; }, number });
+        add (ParamID::eq (c, "BellRel"), cn + "Bell Release", { 5.0f, 1000.0f, 0.1f, 0.35f }, 120.0f, ms);
+    }
     return { p.begin(), p.end() };
 }

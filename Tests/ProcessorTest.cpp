@@ -53,9 +53,13 @@ int procTest()
         {
             ClarityAudioProcessor proc; proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs); proc.setCurrentProgram (preset);
             juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
+            for (auto* id : { "eqMidBellOn", "eqMidBellDyn", "eqSideHpOn", "eqSideBellOn" }) setP (proc, id, 1);
+            setP (proc, "eqMidBellFreq", 120);
+            auto* bell = proc.apvts.getRawParameterValue ("eqMidBellGain"); auto* phase = proc.apvts.getRawParameterValue ("eqPhase");
             for (int b = 0; b < 200; ++b)
             {
                 for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) buf.setSample (c, i, 0.2f * (float) std::sin (0.03 * (b * bs + i)));
+                bell->store (0.1f * (float) (b % 90)); phase->store ((float) (b / 25 % 4));   // the EQ is redesigned all the time
                 heapCount = 0; watchHeap = true; proc.processBlock (buf, midi); watchHeap = false;
                 if (b >= 50) worst = std::max (worst, heapCount);
             }
@@ -334,14 +338,14 @@ int procTest()
         juce::MemoryBlock mb; p.getStateInformation (mb);
         auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
         int removed = 0;
-        for (auto* id : { ParamID::enhMode, ParamID::earModel })
+        for (auto* id : { ParamID::enhMode, ParamID::earModel, ParamID::eqPhase })
             if (auto* c = xml->getChildByAttribute ("id", id)) { xml->removeChildElement (c, true); ++removed; }
         juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
         ClarityAudioProcessor q, r; q.setStateInformation (old.getData(), (int) old.getSize()); r.setStateInformation (mb.getData(), (int) mb.getSize());
         auto val = [] (ClarityAudioProcessor& x, const char* id) { return x.apvts.getRawParameterValue (id)->load(); };
-        const bool ok = removed == 2 && val (q, ParamID::enhMode) < 0.5f && val (q, ParamID::earModel) < 0.5f && std::abs (val (q, ParamID::lowHarm) - 0.4f) < 0.001f
+        const bool ok = removed == 3 && val (q, ParamID::eqPhase) < 0.5f && val (r, ParamID::eqPhase) > 2.5f && val (q, ParamID::enhMode) < 0.5f && val (q, ParamID::earModel) < 0.5f && std::abs (val (q, ParamID::lowHarm) - 0.4f) < 0.001f
                         && val (r, ParamID::enhMode) > 0.5f && val (r, ParamID::earModel) > 0.5f;
-        std::printf ("state of 1.0 -> Classic + Bark, state of 1.1 -> Harmonic EQ + ERB %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+        std::printf ("old state -> Classic + Bark + linear-phase EQ, new state -> Harmonic EQ + ERB + Mixed %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
     }
     {   // LIVE mode: low latency, still exact bypass, flat when neutral, EQ / air / shaper still work
         auto live = [&] (ClarityAudioProcessor& p) { setP (p, ParamID::liveMode, 1); p.prepareToPlay (sr, bs); };

@@ -74,7 +74,11 @@ namespace ParamID
     inline constexpr const char* eqHarmColor  = "harmColor";
     inline constexpr const char* airBand    = "airBandGain";
     inline constexpr const char* airBandHz  = "airBandFreq";
-    // Mid/Side EQ: ch 0 = mid, 1 = side; what = HpOn, LowCut, BellOn, BellFreq, BellGain, BellQ, LpOn, HighCut
+    // added in Lite 1.2: phase of the Mid/Side EQ. States without eqPhase load as linear, the only one before.
+    inline constexpr const char* eqPhase    = "eqPhase";
+    inline constexpr const char* eqSplitHz  = "eqSplitHz";
+    // Mid/Side EQ: ch 0 = mid, 1 = side; what = HpOn, LowCut, BellOn, BellFreq, BellGain, BellQ, LpOn, HighCut,
+    // Lite 1.2: BellDyn (off = classic), BellThr, BellAuto, BellAtt, BellRel
     inline juce::String eq (int ch, const char* what) { return juce::String (ch == 0 ? "eqMid" : "eqSide") + what; }
     inline constexpr const char* motionRate = "motionRate";
     inline juce::String xover (int i)  { return "xover" + juce::String (i + 1); }

@@ -1,6 +1,7 @@
 #pragma once
 // The whole window at its base size: arranges the panels, tabs and header. No parameter logic.
 #include "AnalyzerView.h"
+#include "HistoryButtons.h"
 #include "MeterStrip.h"
 #include "MotionPanel.h"
 #include "PresetBar.h"
@@ -12,7 +13,7 @@
 
 // The whole window at its base size (ClarityEditor scales it). It only arranges the parts; each part looks after itself.
 //
-//   header: title | PresetBar | LIVE | page tabs | QUALITY
+//   header: title | PresetBar | LIVE | page tabs | HistoryButtons | QUALITY
 //   page (CLEAN, MOTION, SHAPER or ANALYZER) | MeterStrip | SidePanel
 //   ResynthStrip                              |            |
 class ClarityMainView : public juce::Component
@@ -39,6 +40,7 @@ private:
     juce::TooltipWindow tooltips { this, 600 };
 
     PresetBar presets;
+    HistoryButtons historyButtons;
     ui::ParamButton live { "LIVE" };
     juce::TextButton qualityButton { "QUALITY" };
 

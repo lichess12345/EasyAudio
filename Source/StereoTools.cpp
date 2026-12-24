@@ -8,24 +8,6 @@ namespace clarity
 
 using C = std::complex<double>;
 
-// analog RBJ prototype evaluated on the j-omega axis (magnitude only: the FIR is linear phase)
-static double bellMag (double hz, double f0, double gainDb, double q)
-{
-    if (std::abs (gainDb) < 0.01) return 1.0;
-    const double A = std::pow (10.0, gainDb / 40.0);
-    const C s (0.0, hz / f0);
-    return std::abs ((s * s + s * (A / q) + 1.0) / (s * s + s / (A * q) + 1.0));
-}
-
-double MsEq::magnitude (double hz) const noexcept
-{
-    double m = 1.0;
-    if (hpOn)   m *= 1.0 / std::sqrt (1.0 + std::pow ((double) lowCut / std::max (hz, 1e-3), 8.0));
-    if (lpOn)   m *= 1.0 / std::sqrt (1.0 + std::pow (hz / (double) highCut, 8.0));
-    if (bellOn) m *= bellMag (hz, bellFreq, bellGain, std::max (0.1f, bellQ));
-    return m;
-}
-
 double StereoParams::airMagnitude (double hz, double f0, double gainDb) noexcept
 {
     // broad analog high shelf (Q 0.5): the transition reaches well below the corner,
@@ -38,20 +20,71 @@ double StereoParams::airMagnitude (double hz, double f0, double gainDb) noexcept
     return std::abs (A * (A * s * s + sa * s + 1.0) / (s * s + sa * s + A));
 }
 
-bool MsEq::operator== (const MsEq& o) const noexcept
+// share of the low band at the bass-mono split
+static double lowShare (double hz, const StereoParams& p) { return 1.0 / (1.0 + std::pow (hz / (double) p.monoHz, (double) p.slope)); }
+
+bool StereoTools::sameFilters (const StereoParams& a, const StereoParams& b) noexcept
 {
-    auto eq = [] (float a, float b) { return std::abs (a - b) <= 1e-4f * std::max (1.0f, std::abs (a)); };
-    return hpOn == o.hpOn && bellOn == o.bellOn && lpOn == o.lpOn
-        && eq (lowCut, o.lowCut) && eq (bellFreq, o.bellFreq) && eq (bellGain, o.bellGain) && eq (bellQ, o.bellQ) && eq (highCut, o.highCut);
+    return a.mid.sameDesign (b.mid) && a.side.sameDesign (b.side) && sameSplitAndAir (a, b);
 }
 
-void StereoTools::design (std::vector<float>& h, double sr, int N, const MsEq& eq, const StereoParams& p, bool low)
+bool StereoTools::sameSplitAndAir (const StereoParams& a, const StereoParams& b) noexcept
 {
-    BandSplitter::designFromMagnitude (h, sr, N, [&] (double hz)
+    return std::abs (a.monoHz - b.monoHz) <= 0.05f && a.slope == b.slope
+        && std::abs (a.airDb - b.airDb) <= 0.01f && std::abs (a.airHz - b.airHz) <= 1.0f;
+}
+
+// IRs of one channel: low, high and with a dynamic bell also bell low, bell high.
+// The side channel passes its high part on to the room signal of WIDTH.
+void StereoTools::design (PartitionedFir& fir, const MsEq& eq, const StereoParams& p, bool isSide)
+{
+    const bool dynamic = eq.isDynamic();
+    const int count = dynamic ? 4 : 2, ambienceBins = ambience.getNumBins();
+    auto& tone = ambience.tone();
+    auto split = [&p] (double hz, bool low) { const double l = lowShare (hz, p); return low ? l : 1.0 - l; };
+
+    if (! eq.hasMinPhaseBand())
     {
-        const double lp = 1.0 / (1.0 + std::pow (hz / (double) p.monoHz, (double) p.slope));
-        return eq.magnitude (hz) * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * (low ? lp : 1.0 - lp);
-    }, false);
+        auto gain = [&] (double hz, bool low, bool bellPart)
+        {
+            const double e = ! dynamic ? eq.magnitude (hz) : bellPart ? eq.magnitude (hz) - eq.cutMagnitude (hz) : eq.cutMagnitude (hz);
+            return e * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * split (hz, low);
+        };
+        for (int j = 0; j < count; ++j)
+            designer.linear (irs[(size_t) j], sr, firLen, [&, j] (double hz) { return gain (hz, j % 2 == 0, j >= 2); }, false);
+        if (isSide)
+            for (int k = 0; k < ambienceBins; ++k)
+            {
+                const auto i = (size_t) k; const double hz = ambience.binHz (k);
+                tone.re[i] = (float) gain (hz, false, false); tone.im[i] = 0.0f;
+                tone.bellRe[i] = dynamic ? (float) gain (hz, false, true) : 0.0f; tone.bellIm[i] = 0.0f;
+            }
+    }
+    else
+    {
+        response.compute (designer, sr, firLen, eq);
+        const int step = (FirDesigner::spectrumBins (firLen) - 1) / (ambienceBins - 1);
+        for (int k = 0; k < FirDesigner::spectrumBins (firLen); ++k)   // bass split and air band are common to all IRs
+        {
+            const double hz = (double) k * sr / (8.0 * (double) firLen);
+            shared[(size_t) k] = { (float) StereoParams::airMagnitude (hz, p.airHz, p.airDb), (float) lowShare (hz, p) };
+        }
+        auto gain = [this] (int k, bool low) { const auto& s = shared[(size_t) k]; return s.air * (low ? s.low : 1.0f - s.low); };
+        for (int j = 0; j < count; ++j)
+        {
+            const auto& r = j < 2 ? response.base : response.bell;
+            designer.fromSpectrum (irs[(size_t) j], sr, firLen, [&, j] (int k, double) { return r[(size_t) k] * gain (k, j % 2 == 0); }, false);
+        }
+        if (isSide)
+            for (int k = 0; k < ambienceBins; ++k)
+            {
+                const auto i = (size_t) k; const float g = gain (k * step, false);
+                const auto b = response.base[i * (size_t) step] * g, d = dynamic ? response.bell[i * (size_t) step] * g : std::complex<float>();
+                tone.re[i] = b.real(); tone.im[i] = b.imag(); tone.bellRe[i] = d.real(); tone.bellIm[i] = d.imag();
+            }
+    }
+    if (isSide) ambience.setTone (eq.hasMinPhaseBand(), dynamic);
+    fir.setIRs (irs, count);
 }
 
 void StereoTools::prepare (double sampleRate, int maxBlock, int firLength, int firBlock, bool live)
@@ -61,6 +94,12 @@ void StereoTools::prepare (double sampleRate, int maxBlock, int firLength, int f
     sFir.prepare (firLen, firBlock, 1);
     M.assign ((size_t) std::max (16, maxBlock), 0.0f); S = M; dL = M; dR = M;
     if (! liveMode) ambience.prepare (sr, firLen / 2, getLatency());   // same latency as the FIRs: nothing is added
+    designer.prepare (firLen);
+    response.prepare (firLen);
+    shared.resize ((size_t) FirDesigner::spectrumBins (firLen));
+    irs.resize ((size_t) PartitionedFir::maxIRs);
+    for (auto& h : irs) h.assign ((size_t) firLen, 0.0f);
+    for (auto* b : { &midBell, &sideBell }) b->prepare (sr, getLatency());
     prepareGlides();
     hasDesign = false; blocksSinceDesign = 1000;
     if (liveMode) redesignLive (designed);
@@ -76,41 +115,49 @@ void StereoTools::prepareGlides() noexcept
 
 void StereoTools::redesign (const StereoParams& p)
 {
-    irs.resize (2);
-    design (irs[0], sr, firLen, p.mid, p, true);
-    design (irs[1], sr, firLen, p.mid, p, false);
-    mFir.setIRs (irs);
-    design (irs[0], sr, firLen, p.side, p, true);
-    design (irs[1], sr, firLen, p.side, p, false);
-    sFir.setIRs (irs);
-    updateAmbienceTone (p);
+    // Only what was changed. A channel that stays keeps its old values in "designed", so slow automation cannot drift away.
+    const bool both = ! hasDesign || ! sameSplitAndAir (p, designed);
+    const bool mid = both || ! p.mid.sameDesign (designed.mid), side = both || ! p.side.sameDesign (designed.side);
+    if (mid)  design (mFir, p.mid, p, false);
+    if (side) design (sFir, p.side, p, true);
+    const auto before = designed;
     designed = p; hasDesign = true; blocksSinceDesign = 0;
+    if (! both) { designed.monoHz = before.monoHz; designed.airDb = before.airDb; designed.airHz = before.airHz; }
+    if (! mid)  designed.mid = before.mid;
+    if (! side) designed.side = before.side;
 }
 
-void StereoTools::updateAmbienceTone (const StereoParams& p)
+// The gain is the designed one: the weight belongs to the filter that is in use.
+void StereoTools::configureBells (const StereoParams& p) noexcept
 {
-    // same curve as the "high side" FIR: side EQ * air band * (1 - bass-mono low pass)
-    auto& t = ambience.tone();
-    for (int k = 0; k < (int) t.size(); ++k)
-    {
-        const double hz = ambience.binHz (k), lp = 1.0 / (1.0 + std::pow (hz / (double) p.monoHz, (double) p.slope));
-        t[(size_t) k] = (float) (p.side.magnitude (hz) * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * (1.0 - lp));
-    }
+    auto set = [] (DynamicBell& bell, const MsEq& now, const MsEq& inUse)
+        { bell.configure (inUse.isDynamic(), inUse.bellFreq, inUse.bellQ, inUse.bellGain,
+                          { now.bellThreshold, now.bellAutoTimes, now.bellAttackMs, now.bellReleaseMs }); };
+    set (midBell, p.mid, designed.mid);
+    set (sideBell, p.side, designed.side);
 }
 
 bool StereoTools::redesignLive (const StereoParams& p)
 {
-    // gains that the linear-phase path applies in the time domain are folded into the magnitude
+    // Gains that the linear-phase path applies in the time domain are folded into the magnitude.
     const double gLo = p.monoAll ? 0.0 : 1.0 - p.monoAmt, gHi = p.monoAll ? 0.0 : p.width;
-    auto lp = [&p] (double hz) { return 1.0 / (1.0 + std::pow (hz / (double) p.monoHz, (double) p.slope)); };
-    irs.resize (1);
-    BandSplitter::designMinPhaseFromMagnitude (irs[0], sr, firLen, [&] (double hz)
-        { return p.mid.magnitude (hz) * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * (p.audition ? lp (hz) : 1.0); });
-    if (! mFir.setIRs (irs)) return false;
-    BandSplitter::designMinPhaseFromMagnitude (irs[0], sr, firLen, [&] (double hz)
-        { const double l = lp (hz);
-          return p.side.magnitude (hz) * StereoParams::airMagnitude (hz, p.airHz, p.airDb) * (gLo * l + (p.audition ? 0.0 : gHi * (1.0 - l))); });
-    if (! sFir.setIRs (irs)) return false;
+    auto gain = [&p, gLo, gHi] (double hz, double eqGain, bool isSide)
+    {
+        const double l = lowShare (hz, p), air = StereoParams::airMagnitude (hz, p.airHz, p.airDb);
+        return eqGain * air * (isSide ? gLo * l + (p.audition ? 0.0 : gHi * (1.0 - l)) : p.audition ? l : 1.0);
+    };
+    auto channel = [&] (PartitionedFir& fir, const MsEq& eq, bool isSide)
+    {
+        const bool dynamic = eq.isDynamic();
+        designer.minPhase (irs[0], sr, firLen, [&] (double hz) { return gain (hz, dynamic ? eq.cutMagnitude (hz) : eq.magnitude (hz), isSide); });
+        if (dynamic)   // the same with the whole bell, minus the part without it
+        {
+            designer.minPhase (irs[1], sr, firLen, [&] (double hz) { return gain (hz, eq.magnitude (hz), isSide); });
+            for (size_t i = 0; i < irs[1].size(); ++i) irs[1][i] -= irs[0][i];
+        }
+        return fir.setIRs (irs, dynamic ? 2 : 1);
+    };
+    if (! channel (mFir, p.mid, false) || ! channel (sFir, p.side, true)) return false;
     designed = p; hasDesign = true; blocksSinceDesign = 0;
     return true;
 }
@@ -120,12 +167,11 @@ void StereoTools::processLive (float* L, float* R, int n, const StereoParams& pI
     StereoParams p = pIn;
     if (! apply) { p = StereoParams {}; }   // neutral design: flat (min-phase of a flat response = impulse)
     auto same = [] (float a, float b, float tol) { return std::abs (a - b) <= tol; };
-    const bool changed = ! hasDesign || ! (p.mid == designed.mid) || ! (p.side == designed.side)
-        || ! same (p.monoHz, designed.monoHz, 0.05f) || p.slope != designed.slope
-        || ! same (p.airDb, designed.airDb, 0.01f) || ! same (p.airHz, designed.airHz, 1.0f)
+    const bool changed = ! hasDesign || ! sameFilters (p, designed)
         || ! same (p.monoAmt, designed.monoAmt, 0.002f) || ! same (p.width, designed.width, 0.002f)
         || p.monoAll != designed.monoAll || p.audition != designed.audition;
     if (changed && ++blocksSinceDesign >= 4) redesignLive (p);   // rate limited, IR changes crossfade
+    configureBells (p);
 
     const bool stereo = R != nullptr;
     const float gM = std::pow (10.0f, p.midDb / 20.0f), gS = std::pow (10.0f, p.sideDb / 20.0f);
@@ -134,24 +180,24 @@ void StereoTools::processLive (float* L, float* R, int n, const StereoParams& pI
     for (int i = 0; i < n; ++i)
     {
         const float l = L[i], r = stereo ? R[i] : l;
-        mFir.push (0, 0.5f * (l + r), y);
-        sFir.push (0, 0.5f * (l - r), z);
-        const float m = midGlide.step (gM) * y[0], s = sideGlide.step (gS) * z[0];
+        const float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+        mFir.push (0, mid, y);
+        sFir.push (0, side, z);
+        const float m = midGlide.step (gM) * (y[0] + midBell.push (mid) * y[1]), s = sideGlide.step (gS) * (z[0] + sideBell.push (side) * z[1]);
         const float a = leftGlide.step (bl), b = rightGlide.step (br);
         L[i] = (m + s) * a;
         if (stereo) R[i] = (m - s) * b;
     }
+    midBell.publish(); sideBell.publish();
 }
 
 void StereoTools::process (float* L, float* R, int n, const StereoParams& p, bool apply)
 {
     if (liveMode) { processLive (L, R, n, p, apply); return; }
 
-    const bool filterChanged = ! hasDesign || ! (p.mid == designed.mid) || ! (p.side == designed.side)
-                               || std::abs (p.monoHz - designed.monoHz) > 0.05f || p.slope != designed.slope
-                               || std::abs (p.airDb - designed.airDb) > 0.01f || std::abs (p.airHz - designed.airHz) > 1.0f;
-    // EQ redesign is rate limited (~every 4th block while a control moves); IR changes crossfade
-    if (filterChanged && ++blocksSinceDesign >= 4) redesign (p);
+    // redesign is rate limited (~every 4th block while a control moves); IR changes crossfade
+    if ((! hasDesign || ! sameFilters (p, designed)) && ++blocksSinceDesign >= 4) redesign (p);
+    configureBells (p);
 
     const bool stereo = R != nullptr;
     if ((int) M.size() < n) { M.resize ((size_t) n); S.resize ((size_t) n); }
@@ -178,8 +224,9 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
         for (int i = 0; i < n; ++i)
         {
             const float l = L[i], r = stereo ? R[i] : l;
-            mFir.push (0, 0.5f * (l + r), y);
-            sFir.push (0, 0.5f * (l - r), z);
+            const float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+            mFir.push (0, mid, y); midBell.push (mid);
+            sFir.push (0, side, z); sideBell.push (side);
             ambience.push (l, r, false);
         }
         std::copy (dL.begin(), dL.begin() + n, L);
@@ -190,8 +237,12 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
     for (int i = 0; i < n; ++i)
     {
         const float l = L[i], r = stereo ? R[i] : l;
-        mFir.push (0, 0.5f * (l + r), y);
-        sFir.push (0, 0.5f * (l - r), z);
+        const float mid = 0.5f * (l + r), side = 0.5f * (l - r);
+        mFir.push (0, mid, y);
+        sFir.push (0, side, z);
+        const float wM = midBell.push (mid), wS = sideBell.push (side);
+        for (size_t j : { 0u, 1u }) { y[j] += wM * y[j + 2]; z[j] += wS * z[j + 2]; }   // dynamic bell: [2] and [3] are 0 without one
+        if (ambience.atFrame()) ambience.setBellWeight (sideBell.weightFor (firLen / 4));
         const float above = 1.0f - listenGlide.step (listen);   // 0 = only the bass is heard
         M[(size_t) i] = y[0] + above * y[1];
         S[(size_t) i] = lowGlide.step (gLo) * z[0] + above * (highGlide.step (gHi) * z[1]
@@ -204,6 +255,7 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
         L[i] = (m + s) * a;
         if (stereo) R[i] = (m - s) * b;
     }
+    midBell.publish(); sideBell.publish();
 }
 
 } // namespace clarity

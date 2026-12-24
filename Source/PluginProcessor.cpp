@@ -588,6 +588,9 @@ clarity::StereoParams ClarityAudioProcessor::currentStereo() const
         e.lowCut = q.lowCut->load();
         e.bellFreq = q.bellFreq->load(); e.bellGain = q.bellGain->load(); e.bellQ = q.bellQ->load();
         e.highCut = q.highCut->load();
+        e.bellDynamic = q.bellDyn->load() > 0.5f; e.bellThreshold = q.bellThr->load();
+        e.bellAutoTimes = q.bellAuto->load() > 0.5f; e.bellAttackMs = q.bellAtt->load(); e.bellReleaseMs = q.bellRel->load();
+        e.phase = (clarity::EqPhase) juce::jlimit (0, 3, (int) v (ParamID::eqPhase)); e.splitHz = v (ParamID::eqSplitHz);
     }
     return p;
 }

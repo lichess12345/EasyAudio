@@ -100,10 +100,10 @@ bool ClarityAudioProcessor::saveUserPreset (const juce::String& name)
     return true;
 }
 
-// States and presets saved before Lite 1.1 keep the exciter and the hearing model they were made with
+// Older states and presets keep the sound they were made with: exciter and hearing model (before Lite 1.1), linear-phase EQ (before 1.2)
 static void upgradeState (juce::ValueTree& tree)
 {
-    juce::StringArray ids { ParamID::enhMode, ParamID::earModel };
+    juce::StringArray ids { ParamID::enhMode, ParamID::earModel, ParamID::eqPhase };
     for (int b = 0; b < 3; ++b) ids.add (ParamID::sp (b, "DynFloorLink"));
     for (auto& id : ids)
     {
@@ -165,5 +165,6 @@ void ClarityAudioProcessor::setStateInformation (const void* data, int sizeInByt
             currentPreset = (int) tree.getProperty ("preset", 0);
             currentUserPreset = tree.getProperty ("userPreset", "").toString();
             apvts.replaceState (tree);
+            history.clear();
         }
 }

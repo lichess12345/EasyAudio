@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ClarityXL VERSION 1.1.0 LANGUAGES C CXX)
+project(ClarityXL VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -116,14 +116,14 @@ endif()
 
 # Sound processing without parameters or window
 set(DSP_CHAIN Source/Enhancer.cpp Source/HarmonicEq.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp
-    Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp)
+    Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/MidSideEq.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp)
 # The whole plugin: used by the plugin itself and by ClaritySnapshot
 set(PLUGIN_SOURCES ${DSP_CHAIN}
     Source/SpectralEngine.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp
-    Source/Parameters.cpp Source/Presets.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp
+    Source/Parameters.cpp Source/Presets.cpp Source/EditHistory.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp
     Source/ui/Theme.cpp Source/ui/Controls.cpp Source/ui/MainView.cpp Source/ui/ResynthStrip.cpp Source/ui/ReductionGraph.cpp
     Source/ui/MotionPanel.cpp Source/ui/ShaperPanel.cpp Source/ui/AnalyzerView.cpp Source/ui/MeterStrip.cpp
-    Source/ui/SidePanel.cpp Source/ui/DeClickPanel.cpp Source/ui/PresetBar.cpp Source/ui/QualityPopup.cpp)
+    Source/ui/SidePanel.cpp Source/ui/DeClickPanel.cpp Source/ui/PresetBar.cpp Source/ui/HistoryButtons.cpp Source/ui/EqStrip.cpp Source/ui/QualityPopup.cpp)
 
 target_sources(ClarityXL PRIVATE ${PLUGIN_SOURCES})
 
@@ -160,12 +160,17 @@ if(CLARITY_BUILD_TESTS)
         add_compile_definitions (_USE_MATH_DEFINES)   # M_PI for the tests
     endif()
     juce_add_console_app(ClarityEngineTest PRODUCT_NAME "ClarityEngineTest")
-    target_sources(ClarityEngineTest PRIVATE Source/SpectralEngine.cpp Tests/EngineTest.cpp)
+    target_sources(ClarityEngineTest PRIVATE Source/SpectralEngine.cpp Source/Analyzer.cpp Tests/EngineTest.cpp)
     juce_add_console_app(ClarityEnhanceTest PRODUCT_NAME "ClarityEnhanceTest")
     target_sources(ClarityEnhanceTest PRIVATE ${DSP_CHAIN} Tests/EnhanceTest.cpp)
     target_include_directories(ClarityEnhanceTest PRIVATE Source)
     target_compile_definitions(ClarityEnhanceTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityEnhanceTest PRIVATE clarity_math juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
+    juce_add_console_app(ClarityStereoTest PRODUCT_NAME "ClarityStereoTest")
+    target_sources(ClarityStereoTest PRIVATE ${DSP_CHAIN} Tests/StereoTest.cpp)
+    target_include_directories(ClarityStereoTest PRIVATE Source)
+    target_compile_definitions(ClarityStereoTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(ClarityStereoTest PRIVATE clarity_math juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
     target_include_directories(ClarityEngineTest PRIVATE Source)
     target_compile_definitions(ClarityEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityEngineTest PRIVATE clarity_math juce::juce_dsp juce::juce_core

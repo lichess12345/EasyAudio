@@ -2,6 +2,7 @@
 // The plugin itself: reads the parameters, runs all stages in signal order (processBlock) and reports the latency.
 // The sound is made in the stage classes included below; this class only connects them.
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "EditHistory.h"
 #include "SpectralEngine.h"
 #include "CharacterChain.h"
 #include "DelayLine.h"
@@ -81,6 +82,7 @@ public:
     clarity::MotionParams currentMotion() const;
     clarity::ShaperParams currentShaper() const;
     clarity::StereoParams currentStereo() const;
+    float bellGainDb (int channel) const noexcept { return stereo.bellGainDb (channel); }   // dynamic bell of mid / side, now
     clarity::TransientParams currentTransient() const;
     // 1.4.0: loudness (BS.1770) of the input (after Volume In) and of the output
     clarity::LoudnessMeter inLoud, outLoud;
@@ -114,6 +116,7 @@ public:
     bool loadUserPreset (const juce::String& name);
     bool deleteUserPreset (const juce::String& name);
     juce::String currentPresetName() const;
+    EditHistory& getHistory() noexcept { return history; }   // undo / redo
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -177,6 +180,8 @@ private:
     std::atomic<bool> renderingNow { false };
     int currentPreset = 0;
     juce::String currentUserPreset;           // non-empty while a user preset is active
+    EditHistory history { *this, [this] { return EditHistory::PresetMark { currentPreset, currentUserPreset }; },
+                          [this] (const EditHistory::PresetMark& m) { currentPreset = m.program; currentUserPreset = m.user; } };
     int preparedChannels = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ClarityAudioProcessor)

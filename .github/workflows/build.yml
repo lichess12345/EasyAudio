@@ -83,7 +83,7 @@ jobs:
         run: cmake -S . -B build-tests -G Ninja -DCMAKE_CXX_COMPILER=g++-12 -DCMAKE_BUILD_TYPE=Release -D${TEST_OPTION}=ON
 
       - name: Build tests
-        run: cmake --build build-tests --parallel --target ClarityEnhanceTest ClarityEngineTest ClarityTransientTest ClaritySnapshot
+        run: cmake --build build-tests --parallel --target ClarityEnhanceTest ClarityEngineTest ClarityStereoTest ClarityTransientTest ClaritySnapshot
 
       - name: Run tests
         run: |
@@ -91,6 +91,7 @@ jobs:
           bin() { find build-tests -type f -name "$1" -perm -u+x | head -n1; }
           "$(bin ClarityEnhanceTest)"
           "$(bin ClarityEngineTest)"
+          "$(bin ClarityStereoTest)"
           "$(bin ClarityTransientTest)"
           xvfb-run -a "$(bin ClaritySnapshot)" --proctest
           xvfb-run -a "$(bin ClaritySnapshot)" --windowtest
@@ -159,8 +160,9 @@ jobs:
         shell: bash
         run: |
           set -e
-          cmake --build build --config Release --parallel 4 --target ClarityEngineTest ClaritySnapshot
+          cmake --build build --config Release --parallel 4 --target ClarityEngineTest ClarityStereoTest ClaritySnapshot
           build/ClarityEngineTest_artefacts/Release/ClarityEngineTest.exe
+          build/ClarityStereoTest_artefacts/Release/ClarityStereoTest.exe
           build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe --proctest
           for preset in 0 7; do build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe --bench $preset; done
 

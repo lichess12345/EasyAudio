@@ -15,10 +15,10 @@
 // IIR-only (LIVE): prepare with firLength 0 -> no FIR, zero latency; Linear and Mixed fall back
 // to MinPhase (Analog stays Analog).
 
+#include "FirDesigner.h"
 #include "RealFft.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
-#include <functional>
 #include <vector>
 
 namespace clarity
@@ -46,14 +46,14 @@ class PartitionedFir
 public:
     static constexpr int maxIRs = 4;   // 3 low-passes + the shared allpass (LowPreRing)
     void prepare (int irLength, int blockSize, int numChannels);
-    // each irLength long; returns false while a previous change is still crossfading
-    bool setIRs (const std::vector<std::vector<float>>& irs);
-    // processes one sample of one channel; outputs one sample per IR
+    // the first count of irs, each irLength long; returns false while a previous change is still crossfading
+    bool setIRs (const std::vector<std::vector<float>>& irs, int count);
+    // processes one sample of one channel; outputs maxIRs samples, 0 for an IR that is not in use
     inline void push (int ch, float x, float* out) noexcept
     {
         auto& c = chans[(size_t) ch];
         c.in[(size_t) (B + c.fill)] = x;
-        for (int j = 0; j < numIRs; ++j) out[j] = c.out[(size_t) j][(size_t) c.fill];
+        for (int j = 0; j < maxIRs; ++j) out[j] = c.out[(size_t) j][(size_t) c.fill];
         if (++c.fill >= B) { compute (c); c.fill = 0; }
     }
     int  getLatency() const noexcept { return B; }
@@ -112,20 +112,9 @@ public:
     // in: [ch][n], bands: [band][ch] -> n samples each
     void process (const float* const* in, int numChannels, int n, float* const* const* bands) noexcept;
 
-    // linear-phase low-pass with LR-shaped magnitude 1/(1+(f/fc)^order), length N, centre N/2
-    static void designLowpass (std::vector<float>& h, double sr, float fc, int order, int N);
-    // FIR from magnitude + phase (phase relative to the centre N/2; must be 0 at DC). Tukey window
-    // (flat to +-N/4, cosine to +-N/2) so the longer post-ringing of a lagging phase is kept.
-    static void designFromResponse (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag,
-                                    const std::function<double (double)>& phase, bool unityDc);
     // LowPreRing: blended LR allpass phase for crossovers x[0..k-1], tapered to a multiple of 2*pi at Nyquist
     static double blendPhase (double hz, const float* x, int k, double sr);
     static double blendWeight (double fc);
-    // generic linear-phase FIR from a zero-phase magnitude response (Hann window, centre N/2)
-    static void designFromMagnitude (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag, bool unityDc);
-    // minimum-phase FIR with the same magnitude (homomorphic / real-cepstrum method): no pre-ringing,
-    // almost no delay - used by LIVE mode instead of the linear-phase design
-    static void designMinPhaseFromMagnitude (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag);
     static void designBiquads (Biquad& lp, Biquad& lp2, Biquad& hp, Biquad& hp2, Biquad& ap, double sr, float fc, bool lr2);
 
 private:
@@ -145,7 +134,8 @@ private:
     std::array<float, maxX> sorted {};
     PartitionedFir fir;
     std::vector<Chan> chans;
-    std::vector<std::vector<float>> irs;
+    FirDesigner designer;
+    std::vector<std::vector<float>> irs;                     // work memory of setConfig
 };
 
 } // namespace clarity

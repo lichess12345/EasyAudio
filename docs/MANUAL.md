@@ -1,7 +1,7 @@
 ---
 title: "EasyAudio Lite User Manual"
 subtitle: "Restoration and mastering plugin for AI-generated and codec-damaged audio"
-version: "1.1.0"
+version: "1.2.0"
 ---
 
 # 1. Overview
@@ -17,13 +17,20 @@ low-bitrate streams), and it does four jobs:
 1. **Clean** - remove the "watery" shimmer, codec birdies, harsh resonances and metallic clicks.
 2. **Restore** - rebuild what got lost: sub bass, harmonics, the top octave ("air").
 3. **Shape** - per-band dynamics, transient shaping, saturation and clipping in three bands.
-4. **Finish** - stereo tools, a linear-phase Mid/Side EQ, loudness and AI-artefact metering.
+4. **Finish** - stereo tools, a Mid/Side EQ (classic or dynamic), loudness and AI-artefact metering.
 
 Every block can be switched off; a block that is off costs no CPU and leaves the signal untouched.
 
 ![The CLEAN tab with the reduction curve, the RESYNTH strip (bottom) and the right panel](img/clean.png)
 
-## 1.1 New in version 1.1
+## 1.1 New in version 1.2
+
+- **Dynamic Mid/Side EQ** with THRESH, ATTACK and RELEASE, and a choice of phase for the EQ (section 10.2).
+- **Correlation per frequency** below the spectrum: see what cancels in mono (section 10).
+- **Undo and redo** in the header (section 5).
+- Projects saved with an older version keep the linear-phase EQ and sound the same as before.
+
+## 1.2 New in version 1.1
 
 - **RESYNTH** is one harmonic EQ: Low, Mid and High add harmonics instead of level (section 7.1).
 - **CLEAN**: **Keep Punch** lets the attack of drums through (section 6.2), **Mix** next to Strength cleans in parallel, and the
@@ -88,10 +95,12 @@ Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOT
 
 # 5. The window
 
-**Header:** version, preset name with `<` `>` and **SAVE**, **LIVE**, the four tabs and **QUALITY**.
+**Header:** version, preset name with `<` `>` and **SAVE**, **LIVE**, the four tabs, **undo / redo** and **QUALITY**.
 
 - **Tabs:** click the *name* to open a page. Click the *dot* in front of it to switch that section on or off
   (filled = on). ANALYZER has no dot: it only measures; its stereo section has its own switch.
+- **Undo / redo** (the two arrows): up to 100 steps. One drag of a control is one step, and so is loading a preset. Bypass,
+  Delta, MATCH and automation from the DAW are not recorded. Loading a project starts a new list.
 - **QUALITY** opens the settings you rarely change: **RESOLUTION** (Standard / Multi), **OS LIVE** and **OS RENDER**
   (oversampling Off / Mid / HQ) and the **BAND FILTER** of MOTION and SHAPER (section 12). Click outside to close it.
 
@@ -349,8 +358,13 @@ only HIGH to tame sharp cymbals. Start with DRIVE 6-12 dB. It models the magneti
 
 - **Spectrum:** Mid (teal) and Side (orange), In / Out / Hold. **BLOCK** (FFT size), **SMOOTH** (*Ear (ERB)* = as wide as the filters of human hearing, or a fixed part of an octave), **SLOPE**,
   **AVERAGE**, **CHANNEL**, **RANGE**. Hover shows frequency, note and level.
+- **Correlation strip** (below the spectrum): how alike left and right are at each frequency of the output. Up and green
+  (+1) = the same in both, safe in mono; around the middle = wide; down and red (-1) = cancels when played in mono.
+  Hover for the number. If the bass turns red, use BASS MONO.
 - **AI CHECK** (measurement only, since RESET): loudness (integrated I, short-term S, true peak TP) for input and
   output, plus traffic lights:
+
+<div class="keep">
 
 | Light | Measures | Meaning when red |
 |---|---|---|
@@ -359,12 +373,15 @@ only HIGH to tame sharp cymbals. Start with DRIVE 6-12 dB. It models the magneti
 | Bass S/M | side vs. mid below 200 Hz | bass is too wide |
 | S/M | overall side vs. mid | very wide or out-of-phase mix |
 
+</div>
+
 - **Stereo section** (switch **STEREO**): **MONO**, **BASS MONO** + **BASS MONO FREQ** + slope with **AUDITION**
   (hear only what is made mono), **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
   BASS MONO FREQ and slope (section 12).
 - **WIDTH** changes only the room, not the pan positions - see section 10.1.
-- **EQ MID / EQ SIDE:** a linear-phase EQ for mid or side - high pass, bell, low pass. Click a node on the
-  spectrum to switch it on, drag to set it. Example: EQ SIDE, high pass at about 150 Hz keeps the bass centred.
+- **EQ MID / EQ SIDE:** an EQ for mid or side - high pass, bell, low pass. Click a node on the
+  spectrum to switch it on, drag to set it, mouse wheel on the bell = Q. Example: EQ SIDE, high pass at about 150 Hz keeps the
+  bass centred. Phase and dynamics: section 10.2.
 
 ## 10.1 WIDTH: the room, not the stage
 
@@ -392,6 +409,35 @@ Good to know:
   **Dan Worrall** ([Mid Side is Awesome](https://www.youtube.com/watch?v=98Mwt3hupx0)) and **AP Mastering** ([Is Dan Worrall wrong about Mid Side?](https://www.youtube.com/watch?v=Qa8rBjNN_0E)), YouTube,
   December 2026: raising the side signal shifts pan positions, and a minimum-phase bass-mono filter turns the phase
   of the side signal. Neither of them is affiliated with or endorses EasyAudio.
+
+## 10.2 The Mid/Side EQ: phase and dynamics
+
+**Phase** (the box next to EQ SIDE, for mid and side together). The latency is the same for all, so you can compare them freely:
+
+| Setting | What it does | Good for |
+|---|---|---|
+| Linear Phase | no phase shift; rings a little *before* a hit too | gentle bells in the mids and highs |
+| Min Phase | rings only *after* a hit, like most digital EQs | kicks, bass, drums |
+| Analog | Min Phase with softer cuts: 12 instead of 24 dB/oct | gentle high and low passes |
+| Mixed (default) | bands below **SPLIT** (160 Hz) are Min Phase, bands above Linear Phase | almost everything |
+
+Measured with a high pass at 80 Hz, energy that arrives more than 1 ms before the hit: Linear Phase -31 dB, all others below -110 dB.
+LIVE always uses Min Phase.
+
+**DYNAMIC** makes the bell of the chosen channel (EQ MID or EQ SIDE) follow the level. Off = classic: the bell always works.
+
+- The bell listens only to its own frequency range. A loud sound somewhere else does not trigger it.
+- **THRESH:** above this level the bell works in, 0.75 dB for each dB, until it has reached its gain. The gain you set
+  with the node is the most it can do.
+- **AUTO:** attack and release follow the music. Off: set **ATTACK** and **RELEASE** by hand. Except in LIVE, the bell looks 5 ms ahead,
+  so it is there when a hit comes.
+- On the spectrum the area shows the range of the bell, the line its gain at this moment. Hover over the node for the number.
+
+| Example | Channel | Bell | THRESH |
+|---|---|---|---|
+| Boomy notes in the low mids | MID | 200-300 Hz, -4 dB, Q 1.5 | so that it moves only on the boomy notes |
+| Harsh moments of a voice | MID | 3-4 kHz, -4 dB, Q 2 | so that quiet words stay untouched |
+| Wider choruses | SIDE | 5-8 kHz, +2 dB, Q 0.7 | just above the level of the verse |
 
 # 11. Presets
 

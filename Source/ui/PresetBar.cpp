@@ -18,7 +18,7 @@ void PresetBar::timerCallback() { name.setButtonText (proc.currentPresetName());
 void PresetBar::step (int direction)
 {
     const int n = proc.getNumPrograms();
-    proc.setCurrentProgram ((proc.getCurrentProgram() + direction + n) % n);
+    proc.getHistory().recordAll ([&] { proc.setCurrentProgram ((proc.getCurrentProgram() + direction + n) % n); });
 }
 
 void PresetBar::showMenu()
@@ -54,8 +54,8 @@ void PresetBar::showMenu()
             dir.startAsProcess();
         }
         else if (id >= remove) proc.deleteUserPreset (names[id - remove]);
-        else if (id >= user)   proc.loadUserPreset (names[id - user]);
-        else                   proc.setCurrentProgram (id - factory);
+        else if (id >= user)   proc.getHistory().recordAll ([&] { proc.loadUserPreset (names[id - user]); });
+        else                   proc.getHistory().recordAll ([&] { proc.setCurrentProgram (id - factory); });
         safe->timerCallback();
     });
 }

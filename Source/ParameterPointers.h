@@ -17,7 +17,7 @@ struct ParameterPointers
         Value ts;
     };
     struct MotionBand { Value on, motion, spread, lean, level; };
-    struct EqChannel  { Value hpOn, bellOn, lpOn, lowCut, bellFreq, bellGain, bellQ, highCut; };
+    struct EqChannel  { Value hpOn, bellOn, lpOn, lowCut, bellFreq, bellGain, bellQ, highCut, bellDyn, bellThr, bellAuto, bellAtt, bellRel; };
 
     std::array<ShaperBand, 3> shaper;
     std::array<MotionBand, 4> motion;
@@ -83,6 +83,11 @@ struct ParameterPointers
             q.bellGain = find (ParamID::eq (c, "BellGain"));
             q.bellQ = find (ParamID::eq (c, "BellQ"));
             q.highCut = find (ParamID::eq (c, "HighCut"));
+            q.bellDyn = find (ParamID::eq (c, "BellDyn"));
+            q.bellThr = find (ParamID::eq (c, "BellThr"));
+            q.bellAuto = find (ParamID::eq (c, "BellAuto"));
+            q.bellAtt = find (ParamID::eq (c, "BellAtt"));
+            q.bellRel = find (ParamID::eq (c, "BellRel"));
         }
         for (int i = 0; i < 2; ++i) shaperXover[(size_t) i] = find (ParamID::shX (i));
         for (int i = 0; i < 3; ++i) motionXover[(size_t) i] = find (ParamID::xover (i));

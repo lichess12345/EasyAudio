@@ -132,6 +132,54 @@ bool SpectrumComputer::update (const AnalyzerCapture& cap, int source, const Spe
     return true;
 }
 
+// ---------------------------------------------------------------- correlation per frequency
+CorrelationSpectrum::CorrelationSpectrum (int numPoints, float lo, float hi)
+{
+    for (auto* v : { &window, &left, &right }) v->assign ((size_t) fftSize, 0.0f);
+    for (int i = 0; i < fftSize; ++i)
+        window[(size_t) i] = 0.5f - 0.5f * std::cos (2.0f * juce::MathConstants<float>::pi * (float) i / (float) fftSize);
+    const size_t bins = fftSize / 2 + 1;
+    for (auto* v : { &reL, &imL, &reR, &imR }) v->assign (bins, 0.0f);
+    for (auto* v : { &powL, &powR, &cross }) v->assign (bins, 0.0);
+    for (int i = 0; i < numPoints; ++i) pointHz.push_back (lo * std::pow (hi / lo, (float) i / (float) (numPoints - 1)));
+    corr.assign ((size_t) numPoints, 0.0f); loud.assign ((size_t) numPoints, 0);
+}
+
+void CorrelationSpectrum::update (const AnalyzerCapture& cap, int source, float avgMs, float dt)
+{
+    cap.read (source, 2, left.data(), fftSize);
+    cap.read (source, 3, right.data(), fftSize);
+    analyse (left.data(), right.data(), cap.sampleRate, std::exp (-dt / (std::max (1.0f, avgMs) * 0.001f)));
+}
+
+void CorrelationSpectrum::analyse (const float* L, const float* R, double sampleRate, float coef)
+{
+    for (size_t i = 0; i < (size_t) fftSize; ++i) { left[i] = L[i] * window[i]; right[i] = R[i] * window[i]; }
+    fft.forward (left.data(), reL.data(), imL.data());
+    fft.forward (right.data(), reR.data(), imR.data());
+    double loudest = 0.0;
+    for (size_t k = 0; k < powL.size(); ++k)
+    {
+        auto smooth = [coef] (double& v, double now) { v = now + (double) coef * (v - now); };
+        smooth (powL[k],  (double) reL[k] * reL[k] + (double) imL[k] * imL[k]);
+        smooth (powR[k],  (double) reR[k] * reR[k] + (double) imR[k] * imR[k]);
+        smooth (cross[k], (double) reL[k] * reR[k] + (double) imL[k] * imR[k]);   // real part of L * conj (R)
+        loudest = std::max (loudest, powL[k] + powR[k]);
+    }
+    const double binHz = sampleRate / fftSize;
+    const int last = (int) powL.size() - 1;
+    for (size_t i = 0; i < pointHz.size(); ++i)
+    {
+        const double half = std::max (binHz, 0.5 * erb::width (pointHz[i]));
+        const int a = std::clamp ((int) std::floor ((pointHz[i] - half) / binHz), 0, last), b = std::clamp ((int) std::ceil ((pointHz[i] + half) / binHz), a, last);
+        double l = 0.0, r = 0.0, x = 0.0;
+        for (int k = a; k <= b; ++k) { l += powL[(size_t) k]; r += powR[(size_t) k]; x += cross[(size_t) k]; }
+        // one silent channel: nothing to compare, mono is as good as stereo
+        corr[i] = l > 1e-6 * r && r > 1e-6 * l ? (float) std::clamp (x / std::sqrt (l * r), -1.0, 1.0) : 0.0f;
+        loud[i] = (l + r) / (b - a + 1) > std::max (1e-6, loudest * 1e-9);         // 90 dB below the loudest bin
+    }
+}
+
 // ---------------------------------------------------------------- AI check
 AiCheck::AiCheck()
 {

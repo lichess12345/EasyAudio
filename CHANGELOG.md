@@ -1,5 +1,21 @@
 # Changelog - EasyAudio Lite
 
+## 1.2.0
+
+**ANALYZER**
+- **Dynamic Mid/Side EQ**: with DYNAMIC on, the bell works only while its own frequency range is louder than **THRESH**. **ATTACK** and **RELEASE** follow the music (AUTO) or are set by hand. Mid and side have their own settings; DYNAMIC off is the classic EQ.
+- **Phase of the EQ**: Linear Phase, Min Phase, Analog (12 dB/oct cuts) or Mixed. New projects start with **Mixed**: Min Phase below 160 Hz, so the bass does not ring before a hit, Linear Phase above. The latency is the same for all of them.
+- **Correlation per frequency** as a strip below the spectrum: shows where the sound cancels in mono.
+
+**Whole plugin**
+- **Undo and redo** in the header, 100 steps, including presets.
+
+**Under the hood**
+- Moving a point of the EQ takes no memory from the heap and redesigns only the channel that changed.
+- New test for the EQ: response, pre-ringing, dynamics and latency in every phase mode.
+
+**Older projects** keep the linear-phase EQ and sound the same as before.
+
 ## 1.1.0
 
 **CLEAN**

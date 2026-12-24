@@ -56,14 +56,14 @@ void PartitionedFir::spectra (const std::vector<float>& ir, std::vector<Spec>& d
     }
 }
 
-bool PartitionedFir::setIRs (const std::vector<std::vector<float>>& irs)
+bool PartitionedFir::setIRs (const std::vector<std::vector<float>>& irs, int count)
 {
     // while a change is still pending (not yet picked up by the audio blocks) just replace it;
     // the slot the channels are still reading from is never touched
     bool pending = false;
     for (auto& c : chans) pending = pending || c.gen != gen;
     const int slot = pending ? (gen & 1) : ((gen + 1) & 1);
-    const int n = std::min ((int) irs.size(), maxIRs);
+    const int n = std::min (count, maxIRs);
     for (int j = 0; j < maxIRs; ++j)
     {
         if (j < n) spectra (irs[(size_t) j], H[(size_t) slot][(size_t) j]);
@@ -128,88 +128,6 @@ void PartitionedFir::compute (Chan& c) noexcept
 }
 
 //==============================================================================
-void BandSplitter::designFromMagnitude (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag, bool unityDc)
-{
-    // zero-phase magnitude on a dense grid -> centred impulse -> Hann window (short, symmetric ringing)
-    const int M = juce::nextPowerOfTwo (4 * N);
-    int fo = 0; while ((1 << fo) < M) ++fo;
-    RealFft f (fo);
-    std::vector<float> buf ((size_t) (2 * M), 0.0f);
-    for (int k = 0; k <= M / 2; ++k)
-        buf[(size_t) (2 * k)] = (float) mag ((double) k * sr / (double) M);
-    f.performRealOnlyInverseTransform (buf.data());
-    h.assign ((size_t) N, 0.0f);
-    const int c = N / 2;
-    double sum = 0.0;
-    for (int n = 1; n < N; ++n)
-    {
-        const int t = n - c;
-        const double w = 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * (double) t / (double) c);
-        h[(size_t) n] = (float) (buf[(size_t) ((t + M) % M)] * w);
-        sum += h[(size_t) n];
-    }
-    if (unityDc && std::abs (sum) > 1e-9) for (auto& v : h) v = (float) (v / sum);   // exact unity at DC
-}
-
-void BandSplitter::designMinPhaseFromMagnitude (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag)
-{
-    // 1) log magnitude on a dense grid  2) real cepstrum  3) fold the anti-causal part onto the causal
-    // part  4) exp of the spectrum -> minimum-phase spectrum  5) impulse response, short fade-out
-    const int M = juce::nextPowerOfTwo (8 * N);
-    int fo = 0; while ((1 << fo) < M) ++fo;
-    RealFft f (fo);
-    std::vector<float> buf ((size_t) (2 * M), 0.0f);
-    for (int k = 0; k <= M / 2; ++k)
-        buf[(size_t) (2 * k)] = (float) std::log (std::max (1e-9, mag ((double) k * sr / (double) M)));
-    f.performRealOnlyInverseTransform (buf.data());          // real cepstrum c[n], n = 0..M-1
-    for (int n = 1; n < M / 2; ++n) buf[(size_t) n] *= 2.0f;   // fold: causal part doubled,
-    std::fill (buf.begin() + M / 2 + 1, buf.end(), 0.0f);    //       anti-causal part removed
-    f.performRealOnlyForwardTransform (buf.data());          // log of the min-phase spectrum
-    for (int k = 0; k <= M / 2; ++k)
-    {
-        const double a = std::exp ((double) buf[(size_t) (2 * k)]), ph = buf[(size_t) (2 * k + 1)];
-        buf[(size_t) (2 * k)] = (float) (a * std::cos (ph));
-        buf[(size_t) (2 * k + 1)] = (float) (a * std::sin (ph));
-    }
-    f.performRealOnlyInverseTransform (buf.data());
-    h.assign ((size_t) N, 0.0f);
-    const int fade = std::max (1, N / 8);
-    for (int n = 0; n < N; ++n)
-    {
-        const int t = n - (N - fade);
-        const double w = t <= 0 ? 1.0 : 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * (double) t / (double) fade);
-        h[(size_t) n] = (float) (buf[(size_t) n] * w);
-    }
-}
-
-void BandSplitter::designFromResponse (std::vector<float>& h, double sr, int N, const std::function<double (double)>& mag,
-                                       const std::function<double (double)>& phase, bool unityDc)
-{
-    const int M = juce::nextPowerOfTwo (8 * N);
-    int fo = 0; while ((1 << fo) < M) ++fo;
-    RealFft f (fo);
-    std::vector<float> buf ((size_t) (2 * M), 0.0f);
-    for (int k = 0; k <= M / 2; ++k)
-    {
-        const double hz = (double) k * sr / (double) M, a = mag (hz), ph = (k == 0 || k == M / 2) ? 0.0 : phase (hz);
-        buf[(size_t) (2 * k)] = (float) (a * std::cos (ph));
-        buf[(size_t) (2 * k + 1)] = (float) (a * std::sin (ph));
-    }
-    // JUCE's real inverse expects the packed half spectrum; the sign of the imaginary part follows exp(+i w n)
-    f.performRealOnlyInverseTransform (buf.data());
-    h.assign ((size_t) N, 0.0f);
-    const int c = N / 2, flat = c / 2;
-    double sum = 0.0;
-    for (int n = 1; n < N; ++n)
-    {
-        const int t = n - c, at = std::abs (t);
-        const double w = at <= flat ? 1.0 : 0.5 + 0.5 * std::cos (juce::MathConstants<double>::pi * (double) (at - flat) / (double) (c - flat));
-        h[(size_t) n] = (float) (buf[(size_t) ((t + M) % M)] * w);
-        sum += h[(size_t) n];
-    }
-    if (unityDc && std::abs (sum) > 1e-9) for (auto& v : h) v = (float) (v / sum);
-}
-
 double BandSplitter::blendWeight (double fc)
 {
     // research (Liski 2018: >10 ms group delay is inaudible below 200 Hz): full min-phase character
@@ -238,11 +156,6 @@ double BandSplitter::blendPhase (double hz, const float* x, int k, double sr)
     double s = hz <= t0 ? 0.0 : (hz - t0) / (ny - t0);
     s = s * s * (3.0 - 2.0 * s);                                  // smoothstep: real response at Nyquist
     return raw (hz) + (target - pN) * s;
-}
-
-void BandSplitter::designLowpass (std::vector<float>& h, double sr, float fc, int order, int N)
-{
-    designFromMagnitude (h, sr, N, [fc, order] (double hz) { return 1.0 / (1.0 + std::pow (hz / (double) fc, (double) order)); }, true);
 }
 
 void BandSplitter::designBiquads (Biquad& lp, Biquad& lp2, Biquad& hp, Biquad& hp2, Biquad& ap, double sr, float fc, bool lr2)
@@ -286,6 +199,9 @@ void BandSplitter::prepare (double sampleRate, int numChannels, int numX, int fi
     chans.assign ((size_t) numCh, Chan {});
     for (auto& c : chans)
         for (auto& d : c.dly) d.assign ((size_t) std::max (1, D), 0.0f);
+    if (! iirOnly) designer.prepare (firLen);
+    irs.resize ((size_t) PartitionedFir::maxIRs);
+    for (auto& h : irs) h.assign ((size_t) firLen, 0.0f);
     configured = false;
     setConfig (cfg);
 }
@@ -329,7 +245,6 @@ void BandSplitter::setConfig (const Config& in)
     }
     // the FIR part has to be accepted first (it may still be crossfading a previous change)
     const bool blend = c.mode == XoverMode::LowPreRing && ! iirOnly;
-    irs.resize ((size_t) (K - nIIR + (blend ? 1 : 0)));
     if (blend)
     {
         const double rate = sr; const auto xs = x; const int k = K;
@@ -337,14 +252,17 @@ void BandSplitter::setConfig (const Config& in)
         for (int j = 0; j < K; ++j)
         {
             const double fc = x[(size_t) j], ord = (double) std::clamp (c.slope, 2, 8);
-            designFromResponse (irs[(size_t) j], sr, firLen, [fc, ord] (double hz) { return 1.0 / (1.0 + std::pow (hz / fc, ord)); }, ph, true);
+            designer.response (irs[(size_t) j], sr, firLen, [fc, ord] (double hz) { return 1.0 / (1.0 + std::pow (hz / fc, ord)); }, ph, true);
         }
-        designFromResponse (irs[(size_t) K], sr, firLen, [] (double) { return 1.0; }, ph, true);   // shared allpass for the top band
+        designer.response (irs[(size_t) K], sr, firLen, [] (double) { return 1.0; }, ph, true);   // shared allpass for the top band
     }
     else
-        for (int j = nIIR; j < K; ++j)
-            designLowpass (irs[(size_t) (j - nIIR)], sr, x[(size_t) j], std::clamp (c.slope, 2, 8), firLen);
-    if (! iirOnly && ! fir.setIRs (irs)) return;   // try again next block
+        for (int j = nIIR; j < K; ++j)   // linear-phase low-pass with LR-shaped magnitude
+        {
+            const double fc = x[(size_t) j], order = (double) std::clamp (c.slope, 2, 8);
+            designer.linear (irs[(size_t) (j - nIIR)], sr, firLen, [fc, order] (double hz) { return 1.0 / (1.0 + std::pow (hz / fc, order)); }, true);
+        }
+    if (! iirOnly && ! fir.setIRs (irs, K - nIIR + (blend ? 1 : 0))) return;   // try again next block
 
     const bool structureChanged = ! configured || nIIR != numIIR || (c.mode == XoverMode::Analog) != lr2;
     lr2 = c.mode == XoverMode::Analog;

@@ -107,4 +107,28 @@ private:
     float minHz, maxHz;
 };
 
+// GUI thread: correlation of left and right for every frequency, one hearing filter (ERB) wide.
+//   +1 = the same in both channels, 0 = unrelated (wide), -1 = opposite phase: disappears in mono
+class CorrelationSpectrum
+{
+public:
+    explicit CorrelationSpectrum (int numPoints = 300, float minHz = 20.0f, float maxHz = 20000.0f);
+    void update (const AnalyzerCapture& cap, int source, float avgMs, float dtSeconds);
+    // offline use (tests): one block of getBlockSize() samples; coef = weight of the past (0 = only this block)
+    void analyse (const float* L, const float* R, double sampleRate, float coef);
+    static constexpr int getBlockSize() noexcept { return fftSize; }
+
+    int   size() const noexcept { return (int) pointHz.size(); }
+    float hzAt (int i) const noexcept { return pointHz[(size_t) i]; }
+    float correlation (int i) const noexcept { return corr[(size_t) i]; }   // -1 .. 1
+    bool  audible (int i) const noexcept { return loud[(size_t) i] != 0; }   // false: too quiet to say anything
+
+private:
+    static constexpr int order = 13, fftSize = 1 << order;
+    RealFft fft { order };
+    std::vector<float> window, left, right, reL, imL, reR, imR, pointHz, corr;
+    std::vector<double> powL, powR, cross;             // smoothed over time, per bin
+    std::vector<char> loud;
+};
+
 } // namespace clarity

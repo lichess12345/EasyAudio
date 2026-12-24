@@ -21,7 +21,9 @@ void AmbienceSide::prepare (double sampleRate, int fftSize, int totalLatency)
     inL.assign (n, 0.0f); inR = inL; frameL = inL; frameR = inL;
     ola.assign (n + (size_t) extra, 0.0f);
     lr.assign (b, 0.0f); li = lr; rr = lr; ri = lr;
-    toneCurve.assign (b, 1.0f);
+    curve.re.assign (b, 1.0f);
+    for (auto* v : { &curve.im, &curve.bellRe, &curve.bellIm }) v->assign (b, 0.0f);
+    setTone (false, false);
     pL.assign (b, 0.0f); pR = pL; xRe = pL; xIm = pL; room = pL;
     reset();
 }
@@ -73,9 +75,19 @@ void AmbienceSide::frame() noexcept
     for (size_t k = 0; k < bins; ++k)
     {
         const float lo = room[k > 0 ? k - 1 : 0], hi = room[k + 1 < bins ? k + 1 : k];
-        const float g = 0.5f * (0.25f * lo + 0.5f * room[k] + 0.25f * hi) * toneCurve[k];
-        lr[k] = g * (lr[k] - rr[k]);
-        li[k] = g * (li[k] - ri[k]);
+        const float share = 0.5f * (0.25f * lo + 0.5f * room[k] + 0.25f * hi);
+        if (! useIm)
+        {
+            const float g = share * curve.re[k];
+            lr[k] = g * (lr[k] - rr[k]);
+            li[k] = g * (li[k] - ri[k]);
+            continue;
+        }
+        const float w = useBell ? bellWeight : 0.0f;
+        const float re = share * (curve.re[k] + w * curve.bellRe[k]), im = share * (curve.im[k] + w * curve.bellIm[k]);
+        const float sideRe = lr[k] - rr[k], sideIm = li[k] - ri[k];
+        lr[k] = re * sideRe - im * sideIm;
+        li[k] = re * sideIm + im * sideRe;
     }
     fft->inverse (lr.data(), li.data(), frameL.data());
 

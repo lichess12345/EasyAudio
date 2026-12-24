@@ -8,7 +8,7 @@
 //  Per STFT bin, with smoothed powers PL, PR and cross power PLR:
 //    direct share = sqrt ((PL - PR)^2 + 4 |PLR|^2) / (PL + PR)     (1 = one panned source, 0 = fully diffuse)
 //    room side    = (1 - direct share) * S * tone
-//  The 'tone' curve carries the side EQ, the air band and the bass-mono high pass.
+//  The tone carries the side EQ (with its phase and its dynamic bell), the air band and the bass-mono high pass.
 //  Latency = fftSize. It runs in parallel to the linear-phase FIRs of StereoTools, so no latency is added.
 
 #include "RealFft.h"
@@ -25,7 +25,12 @@ public:
     void reset();
     int  getNumBins() const noexcept { return N / 2 + 1; }
     double binHz (int k) const noexcept { return (double) k * sr / (double) N; }
-    std::vector<float>& tone() noexcept { return toneCurve; }          // [getNumBins()]
+    struct Tone { std::vector<float> re, im, bellRe, bellIm; };        // [getNumBins()] each
+    Tone& tone() noexcept { return curve; }
+    // phase: im is in use. bell: a dynamic bell adds bellWeight * (bellRe, bellIm)
+    void setTone (bool phase, bool bell) noexcept { useIm = phase || bell; useBell = bell; }
+    void setBellWeight (float w) noexcept { bellWeight = w; }
+    bool atFrame() const noexcept { return fill + 1 >= hop; }           // the next push analyses a frame
 
     // One sample in, one delayed room-side sample out. While 'active' is false only the input history is kept
     // (almost free); switching on starts the analysis from "everything is direct", so the effect fades in smoothly.
@@ -50,10 +55,12 @@ private:
 
     double sr = 48000.0;
     int N = 0, hop = 0, extra = 0, pos = 0, olaPos = 0, fill = 0, tail = 0;
-    bool running = false;
+    bool running = false, useIm = false, useBell = false;
+    float bellWeight = 0.0f;
+    Tone curve;
     float smooth = 0.9f;
     std::unique_ptr<RealFft> fft;
-    std::vector<float> window, inL, inR, ola, frameL, frameR, lr, li, rr, ri, toneCurve;
+    std::vector<float> window, inL, inR, ola, frameL, frameR, lr, li, rr, ri;
     std::vector<float> pL, pR, xRe, xIm, room;
 };
 

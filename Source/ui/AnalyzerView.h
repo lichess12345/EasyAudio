@@ -1,5 +1,5 @@
 #pragma once
-#include "Controls.h"
+#include "EqStrip.h"
 
 // SPAN-style analyzer view (input vs output, max hold, hover readout)
 class AnalyzerView : public juce::Component, private juce::Timer
@@ -23,6 +23,9 @@ private:
     ClarityAudioProcessor& proc;
     clarity::SpectrumComputer inSpec { 600 }, outSpec { 600 }, inSide { 600 }, outSide { 600 };
     clarity::SpectrumSettings settings;
+    clarity::CorrelationSpectrum correlation;               // of the output, drawn as a strip below the spectrum
+    juce::Rectangle<float> corrArea;
+    void paintCorrelation (juce::Graphics&);
     juce::ComboBox blockBox, smoothBox, slopeBox, avgBox, chanBox, rangeBox;
     juce::Label blockL, smoothL, slopeL, avgL, chanL, rangeL;
     juce::ToggleButton showIn { "In" }, showOut { "Out" }, showHold { "Hold" };
@@ -38,8 +41,9 @@ private:
     void refreshStereoState();
     juce::Rectangle<int> stereoArea;
     // Mid/Side EQ nodes drawn on the spectrum: 0 high pass, 1 bell, 2 low pass
-    juce::TextButton eqMidBtn { "EQ MID" }, eqSideBtn { "EQ SIDE" };
-    int eqTarget = 0, dragNode = -1, hoverNode = -1;
+    EqStrip eqStrip { proc };                               // chooses the channel, phase and dynamics
+    int dragNode = -1, hoverNode = -1;
+    void paintEq (juce::Graphics&);
     float yForGain (float db) const;
     float gainForY (float y) const;
     juce::Point<float> nodePos (int node) const;

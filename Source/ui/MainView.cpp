@@ -5,10 +5,10 @@ using namespace ClarityColours;
 using namespace ui;
 
 ClarityMainView::ClarityMainView (ClarityAudioProcessor& p)
-    : presets (p), graph (p), motion (p), shaper (p), analyzer (p), meters (p), resynth (p), side (p), quality (p), apvts (p.apvts)
+    : presets (p), historyButtons (p.getHistory()), graph (p), motion (p), shaper (p), analyzer (p), meters (p), resynth (p), side (p), quality (p), apvts (p.apvts)
 {
     setLookAndFeel (&lookAndFeel);
-    for (juce::Component* c : { (juce::Component*) &presets, (juce::Component*) &meters, (juce::Component*) &resynth, (juce::Component*) &side })
+    for (juce::Component* c : { (juce::Component*) &presets, (juce::Component*) &historyButtons, (juce::Component*) &meters, (juce::Component*) &resynth, (juce::Component*) &side })
         addAndMakeVisible (*c);
 
     addPage (0, "CLEAN", "tabClean", ParamID::cleanOn, "Spectral cleaning on/off");
@@ -88,6 +88,7 @@ void ClarityMainView::resized()
         page.power.setBounds (x, 13, 28, 28);
         x += page.tabWidth + 4;
     }
+    historyButtons.setBounds (890, 13, 60, 28);
     qualityButton.setBounds (966, 13, 84, 28);
     quality.setBounds (getLocalBounds());
     quality.setBox ({ 810, 46 });
