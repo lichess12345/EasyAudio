@@ -419,8 +419,8 @@ static int procTest()
             };
             return std::pair<double, double> { change (0, 2880), change (9600, 17280) };
         };
-        const auto off = run (0.0f), on = run (0.5f), full = run (1.0f);
-        const bool ok = off.first < -0.3 && on.first > 0.5 * off.first && full.first > 0.3 * off.first && on.second < off.second + 1.0;
+        const auto off = run (0.0f), on = run (0.75f), full = run (1.0f);
+        const bool ok = off.first < -0.3 && on.first > 0.4 * off.first && full.first > 0.3 * off.first && on.second < off.second + 1.0;
         std::printf ("punch protection: hit %+.2f dB without, %+.2f dB default, %+.2f dB full; cleaning between hits %+.2f -> %+.2f dB %s\n",
                      off.first, on.first, full.first, off.second, on.second, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
     }

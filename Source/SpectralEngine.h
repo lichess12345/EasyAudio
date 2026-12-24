@@ -43,7 +43,7 @@ struct EngineParams
     float harmonicMargin   = 2.0f; // 1..5 HPSS margin
     float percussiveMargin = 2.0f; // 1..5
     float kneeDb        = 3.0f;   // 0..12 soft knee of reduction onset
-    float transient     = 0.5f;   // 0..1 keeps the attack of hits (0.5 = 75 %)
+    float transient     = 0.75f;  // 0..1 keeps the attack of hits (0.75 = 94 %)
     float resDepth      = 0.5f;   // 0..1
     float resSelectivity= 0.5f;   // 0..1 (higher = only narrow peaks)
     float resThresholdDb= 3.0f;   // 0..12

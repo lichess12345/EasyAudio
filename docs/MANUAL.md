@@ -164,9 +164,16 @@ Cleaning works on everything that stands out, and the attack of a kick or snare 
 for sudden level rises between 40 Hz and 6 kHz. At such a hit CLEAN opens for about 50 ms and then closes again, so the
 attack passes and the sound between the hits is still cleaned. Hi-hats do not open it, because shimmer sits in the same range.
 
-- **0.50** (default): keeps most of the attack. **1.00**: the attack passes almost untouched. **0**: off.
-- Measured on two finished tracks at default settings, 500 Hz - 2 kHz during the kick: the loss went from 3.4 to 1.6 dB and from
-  1.3 to 0.5 dB. The bass itself (20-150 Hz) loses only about 0.1 dB.
+- **0.75** (default): most of the attack passes. **1.00**: almost untouched. **0**: off.
+- Measured on two finished tracks at default settings, first 60 ms of the kick. Most of the loss was at 1-2 kHz and above
+  8 kHz; the bass itself (60-150 Hz) lost only 0.3 dB:
+
+| Range | Keep Punch 0 | 0.75 (default) |
+|---|---|---|
+| 1-2 kHz | -4.4 / -1.3 dB | -1.4 / -0.3 dB |
+| 8-16 kHz | -3.4 / -4.1 dB | -0.8 / -0.7 dB |
+
+- The price: between the hits CLEAN works a little less, too. If shimmer comes back, lower Keep Punch.
 
 **Mix** blends the untouched original back in. Both paths have the same delay, so nothing is smeared or cancelled.
 Lower Mix when the whole result sounds too thin; use Keep Punch when only the drums suffer.
