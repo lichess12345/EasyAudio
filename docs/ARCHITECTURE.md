@@ -37,8 +37,34 @@ input ─► Volume In ─► CLEAN (STFT engine[s]) ─► DE-CLICK ─► Char
 | `Analyzer.*` | Lock-free capture ring (audio thread) + FFT on the GUI thread, Blackman-Harris, prefix-sum smoothing over one ERB or a fraction of an octave. `AiCheck` (1.4.0): reads only new audio from the ring (monotonic sample counter), 4096 Hann frames of M/S, accumulates shimmer / fog / bass S/M / S/M since reset. |
 | `Loudness.*` | (1.4.0) BS.1770-4 meter: K-weighting for any sample rate, 100 ms hops, momentary / short-term, integrated via a 0.05 dB histogram of gating blocks (absolute -70, relative -10 LU); true peak by 4x polyphase Kaiser sinc. Audio thread, results in atomics. |
 | `TransientStage.*` | (1.4.0) De-click (linear-phase complementary 2.5 kHz FIR split, run detection with look-ahead, gain only on the high band, gain 1 = delayed input bit-exact; 1.5.0: 2.5 ms confirmation window cancels broadband onsets). Placed after CLEAN; constant latency in every setting. Since 1.5 de-click only: the transient shaper moved into the Shaper hub (per band). |
-| `PluginProcessor.*` | Parameters, presets, oversampling `laneForTarget` (Off / Mid / HQ by sample rate), stage order (`processClean`, `removeDc`, `processStereo`, `applyAutoGain`), latency bookkeeping, bit-exact bypass. |
-| `PluginEditor.*` | Scaled fixed-aspect UI (1060×740 base), tabs, panels (SHAPER = `ShaperPanel` with one popup for band split / saturation details; De-Click section `TransientPanel` in the right panel; `FilterControls` only in the QUALITY popup), one shared knob setup `setupParamKnob`, draggable nodes (reduction weights, M/S EQ), meters. Timers only run for visible tabs. |
+| `Parameters.h/.cpp` | `ParamID` (all IDs) and `createLayout` (names, ranges, defaults). IDs are part of saved projects and never change. |
+| `Presets.cpp` | Factory presets, user presets, saved state. `upgradeState`: a state without `enhMode` / `earModel` is from 1.0 and keeps the 1.0 sound. |
+| `PluginProcessor.*` | Reads the parameters into the parameter structs (`current*()`), stage order (`processBlock`, `processClean`, `removeDc`, `processStereo`, `applyAutoGain`), oversampling `laneForTarget`, latency bookkeeping, bit-exact bypass. |
+| `PluginEditor.*` | Host window only: scales `ClarityMainView` (1060x740) with a fixed aspect ratio. |
+| `ui/*` | The window, one file per part - see *The window* below. |
+
+## The window (`Source/ui`)
+
+| File | Part |
+|---|---|
+| `MainView` | Arranges the parts below, page tabs, LIVE, title. No parameter logic. |
+| `PresetBar`, `QualityPopup` | Header: presets with menu and SAVE; popup of the QUALITY button. |
+| `ReductionGraph`, `MotionPanel`, `ShaperPanel`, `AnalyzerView` | The pages CLEAN, MOTION, SHAPER, ANALYZER. |
+| `ResynthStrip`, `SidePanel` (with `DeClickPanel`), `MeterStrip` | Always visible: RESYNTH below, LISTEN / CLEAN / VOLUME on the right, meters. |
+| `Controls` | Shared helpers: `attach` (one call = control + name + tooltip + parameter), `value` / `isOn` / `setValue` / `dragTo` (parameter access with host gestures), `setActive`, `setupSegment`, `drawPanel`, frequency axis. |
+| `Theme` | Colours and how every control is drawn. Label font size is fixed here. |
+
+- Each part reads the parameters it needs in its own timer; parts do not call each other (except `DeClickPanel::onFold`).
+- **One parameter = one control.** `ClaritySnapshot --windowtest` fails if a parameter gets a second one.
+- `neededByOldProject`: controls that 1.1 replaced (MOTION level, MID VOLUME, ADD 2ND / 3RD, curve *Linear*) are shown only while a project uses them. Their processing stays, so old projects sound the same.
+
+| I want to ... | Go to |
+|---|---|
+| add a knob for an existing parameter | the panel's constructor (`attach`) and its `resized()` |
+| add a parameter | `Parameters.h/.cpp`, then the matching `current*()` in `PluginProcessor.cpp` |
+| change a factory preset | `Presets.cpp` |
+| change colours or the look of all knobs | `ui/Theme.*` |
+| add a source file | `PLUGIN_SOURCES` in `CMakeLists.txt` (plugin and tests share it) |
 
 ## Design rules used throughout
 1. **Constant latency.** Every optional path is replaced by a delay of identical length when inactive; FIR splitters keep running so switching never drops audio.

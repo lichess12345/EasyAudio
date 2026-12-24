@@ -93,6 +93,7 @@ jobs:
           "$(bin ClarityEngineTest)"
           "$(bin ClarityTransientTest)"
           xvfb-run -a "$(bin ClaritySnapshot)" --proctest
+          xvfb-run -a "$(bin ClaritySnapshot)" --windowtest
 
   # ---------------------------------------------------------------------------
   # Release builds

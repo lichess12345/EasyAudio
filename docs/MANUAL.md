@@ -89,10 +89,10 @@ Input -> Volume In -> CLEAN (spectral + Hole Fill) -> DE-CLICK -> RESYNTH -> MOT
 | Section | Controls |
 |---|---|
 | LISTEN | **Bypass** (whole plugin), **Delta** (hear only what CLEAN removes). The two exclude each other. **MATCH**: level-matched A/B - Bypass plays the original at the loudness of the processed sound; the header shows the applied offset (e.g. *A/B +1.8 dB*). |
-| CLEAN | **Strength** (how much CLEAN removes), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers), **Bright** (high-shelf compensation above 6 kHz, -6 to +6 dB). |
-| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Transient** (protection of broadband onsets), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Mix**, **Masking** (only remove what is audible), **Hole Fill**. |
+| CLEAN | **Strength** (how much CLEAN removes), **Detail** (sensitivity to fast fluctuations), **Attack / Release** (how fast the reduction reacts and recovers). |
+| ADVANCED | Click to unfold; the closed line says how many settings differ from the default. **HPSS Harmonic / Percussive** (how strictly tones and hits are protected), **Mask Knee** (soft knee of the reduction onset), **Transient** (protection of broadband onsets), **Res Depth / Selectivity / Res Threshold** (resonance suppressor), **Range** (maximum reduction), **Bright** (gives back brightness that strong cleaning takes away: high shelf above 6 kHz, -6 to +6 dB), **Masking** (only remove what is audible), **Hole Fill**, **Mix**. |
 | DE-CLICK | Switch; when on: **Amount**, **Sensitivity** and how many clicks were fixed. |
-| VOLUME | **AUTO GAIN** (output follows the input level), **LINK** (gang In/Out), **In / Out**. |
+| VOLUME | **In / Out**. **AUTO GAIN** takes out the level change made by the processing. **LINK** moves Out the opposite way when you turn In (and vice versa): drive the plugin harder without getting louder. Automation and presets are never changed by LINK. |
 
 Hover over any control to see a tooltip that explains it.
 
@@ -160,19 +160,26 @@ coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill
 
 # 7. RESYNTH (strip below every tab)
 
-One row of knobs from low to high. The dot in the title switches the section on or off.
-**CLASSIC | HARMONIC EQ** in the title chooses how LOW, MID and HIGH work; everything else stays the same.
+One row, one pattern: the **knob** sets *how much* is added, the **field below it** sets *where* (drag sideways or
+double-click to type). The dot in the title switches the section on or off.
 
-## 7.1 HARMONIC EQ
+| Knob | Field below | What it does |
+|---|---|---|
+| **Sub** | highest note (E1-C3) | New bass note one octave below your bass. Set the field to the key of the song. |
+| **Low** | up to this frequency | Weight and warmth from added harmonics; bass stays audible on small speakers. |
+| **Mid** | around this frequency | Body and presence from added harmonics. |
+| **High** | from this frequency up | Sparkle and definition from added harmonics. |
+| **Color** | - | Which harmonics Low, Mid and High add. Left: only the 2nd (octave - warm, full). Right: more 3rd and 4th (brighter, more bite). |
+| **Air Band** | start of the air range, shared | Turns up the top end that *is there*: broad, boost-only shelf, 0 to +15 dB. |
+| **Air Regen** | start of the air range, shared | Creates the top end that *is missing*, for example cut off by a codec. |
 
-Three bands like a simple equalizer, but the boost is made of **added harmonics** instead of more level. The original
+Start around 20-40 %. For dull material start with Air Regen, then add Air Band. An air frequency of 40 kHz is very
+subtle; 10-20 kHz is clearly audible.
+
+## 7.1 How Low, Mid and High work
+
+They are a simple three-band equalizer, but the boost is made of **added harmonics** instead of more level. The original
 sound is not changed, something is added to it.
-
-| Control | What it does |
-|---|---|
-| **LOW** / **MID** / **HIGH** | How much is added in this range. Start around 20-40 %. |
-| Slider under the knob | LOW: up to this frequency. MID: around this frequency. HIGH: from this frequency up. |
-| **COLOR** | Left: only the 2nd harmonic (octave - warm, full). Right: more 3rd and 4th (brighter, more bite). |
 
 - The frequencies say **where the added harmonics land**, not where they come from.
 - **Chords stay clean:** inside, the sound is split into 48 narrow bands as wide as the filters of human hearing (ERB scale), and
@@ -180,26 +187,26 @@ sound is not changed, something is added to it.
 - **Quiet and loud get the same colour:** there is no drive and no threshold.
 - No extra latency; works in LIVE too.
 
-## 7.2 CLASSIC and the other knobs
+## 7.2 Projects saved with version 1.0
 
-| Range | Controls | Use |
-|---|---|---|
-| LOW | **Sub** (sub-octave), **Sub Note** (upper limit as a musical note, E1-C3), **Low Harm** (bass overtones - bass audible on small speakers) | Thin AI bass |
-| MID / HIGH | **Mid Harm**, **High Harm** (CLASSIC: the three-band exciter of version 1.0) | Dull, flat mids and highs |
-| AIR | **Air Band** (broad boost-only shelf, 0 to +15 dB), **Air Freq** (2.5-40 kHz corner), **Air Regen** (rebuilds the top octave a codec cut off) | Missing "air" |
+They open with the old sound and sound the same as before. The title line then shows **1.0 SOUND - CLICK TO UPDATE**: one
+click uses the sound of this version (Low / Mid / High as described above and the ERB hearing model in CLEAN). Until then
+Color and the fields below Low, Mid and High are grey.
 
-Projects saved with 1.0 open in CLASSIC and sound the same. Start with Air Regen, then add Air Band. 40 kHz is very subtle; 10-20 kHz is clearly audible.
+A few controls of 1.0 did the same job twice and are gone: the band **Level** of MOTION (use OUTPUT in SHAPER), **MID
+VOLUME** (use SIDE VOLUME and Out), **ADD 2ND / ADD 3RD** (use Low / Mid / High) and the saturation curve *Linear* (use
+OUTPUT). If a project uses one of them, it appears in its old place and works as before.
 
 # 8. MOTION tab
 
 ![MOTION](img/motion.png)
 
-Four bands (crossovers X1-X3), each with **ON**. Adds slow, random analog-style movement:
+Four bands; the dot in front of a name switches the band on or off. The three sliders at the top set where the bands are
+split. Adds slow, random analog-style movement:
 
 - **Motion** - amount of slow drift (phase and level), independent per channel - the mix "breathes".
 - **Spread** - how differently left and right drift (width).
 - **Lean** - shift the band to the left or right.
-- **Level** - band volume.
 - **Rate** - speed of the movement. The crossover type is set once for MOTION and SHAPER under **QUALITY** (section 12).
 
 # 9. SHAPER tab
@@ -255,10 +262,10 @@ the body too. **SOFT** - rounds the very first edge of a boosted hit.
   hand no speed is lit (knee 6 dB). Click SLOW, MEDIUM or FAST to return to AUTO.
 
 **4. SATURATION.** The menu chooses the **curve** - *Soft Clip* or *Hard Clip* make it a **3-band clipper**, *Tanh*,
-*Sine Fold*, *Tri Fold* are colours, *Linear* is clean gain. **HARM** chooses the harmonics: **ODD** (bright, edgy),
+*Sine Fold*, *Tri Fold* are colours. **HARM** chooses the harmonics: **ODD** (bright, edgy),
 **EVEN** (warm, round), **BOTH**. **DRIVE** sets how hard it is driven.
-The **...** button opens the details: a picture of the curve, **CEILING** (clip level of this band), **MIX** (parallel),
-**ADD 2ND / ADD 3RD** (add a harmonic at any level) and **EVEN AMT** (strength of the even harmonics). The button is lit
+The **...** button opens the details: a picture of the curve, **CEILING** (clip level of this band), **MIX** (parallel)
+and **EVEN AMT** (strength of the even harmonics). The button is lit
 when one of them differs from the default.
 
 **5. OUTPUT** - band level after processing.
@@ -292,8 +299,8 @@ when one of them differs from the default.
 | Bass S/M | side vs. mid below 200 Hz | bass is too wide |
 | S/M | overall side vs. mid | very wide or out-of-phase mix |
 
-- **Stereo section** (switch **ON**): **MONO**, **BASS MONO** + **BASS MONO FREQ** + slope with **AUDITION**
-  (hear only what is made mono), **MID / SIDE VOLUME**, **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
+- **Stereo section** (switch **STEREO**): **MONO**, **BASS MONO** + **BASS MONO FREQ** + slope with **AUDITION**
+  (hear only what is made mono), **SIDE VOLUME**, **WIDTH** 0-400 %, **BALANCE**. LIVE keeps its own values for
   BASS MONO FREQ and slope (section 12).
 - **WIDTH** changes only the room, not the pan positions - see section 10.1.
 - **EQ MID / EQ SIDE:** a linear-phase EQ for mid or side - high pass, bell, low pass. Click a node on the

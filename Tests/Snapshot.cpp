@@ -1,6 +1,7 @@
 // Renders the editor to PNG with live audio (headless check of layout)
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <map>
 #include "TruePeakGuard.h"
 #include <random>
 
@@ -384,6 +385,69 @@ static int procTest()
     return fails;
 }
 
+// Arguments "parameterID=value"
+static void applySettings (ClarityAudioProcessor& p, const juce::StringArray& args)
+{
+    for (auto& arg : args)
+        if (const auto kv = juce::StringArray::fromTokens (arg, "=", ""); kv.size() == 2)
+            if (auto* prm = p.apvts.getParameter (kv[0])) prm->setValueNotifyingHost (prm->convertTo0to1 (kv[1].getFloatValue()));
+}
+
+// Component with this ID or name, anywhere in the window
+static juce::Component* findComponent (juce::Component* c, const juce::String& id)
+{
+    if (c->getComponentID() == id || c->getName() == id) return c;
+    for (auto* child : c->getChildren()) if (auto* found = findComponent (child, id)) return found;
+    return nullptr;
+}
+
+// The window: every control exists once, old-project controls only appear when needed, LINK follows only the user.
+static int windowTest()
+{
+    int fails = 0;
+    auto check = [&fails] (const char* what, bool ok) { std::printf ("%s %s\n", what, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1; };
+    auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (400); };
+    ClarityAudioProcessor proc;
+    proc.setPlayConfigDetails (2, 2, 48000, 512); proc.prepareToPlay (48000, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto find = [&] (const juce::String& id) { return findComponent (ed.get(), id); };
+    auto open = [&] (const char* tab) { dynamic_cast<juce::Button*> (find (tab))->triggerClick(); wait(); };
+    auto slider = [&] (const juce::String& id) { return dynamic_cast<juce::Slider*> (find (id)); };
+    auto value = [&] (const juce::String& id) { return proc.apvts.getRawParameterValue (id)->load(); };
+    wait();
+
+    std::map<juce::String, int> count;
+    std::function<void (juce::Component*)> walk = [&] (juce::Component* c)
+    {
+        if (proc.apvts.getParameter (c->getName()) != nullptr) ++count[c->getName()];
+        for (auto* child : c->getChildren()) walk (child);
+    };
+    walk (ed.get());
+    int twice = 0; for (auto& [id, n] : count) if (n > 1) { ++twice; std::printf ("  %s: %d controls\n", id.toRawUTF8(), n); }
+    check ("every parameter has at most one control", twice == 0 && count.size() > 80);
+
+    open ("tabMotion");
+    check ("new project: no old controls", ! find ("updateSound")->isVisible() && ! slider (ParamID::bLevel (1))->isVisible() && ! slider (ParamID::midVol)->isVisible());
+    applySettings (proc, { "enhMode=0", "earModel=0", "midVolume=-3", ParamID::bLevel (1) + "=2" });
+    wait();
+    check ("1.0 project: MOTION level and update button appear", find ("updateSound")->isVisible() && slider (ParamID::bLevel (1))->isVisible());
+    open ("tabAnalyzer");
+    check ("1.0 project: MID VOLUME appears", slider (ParamID::midVol)->isVisible());
+    dynamic_cast<juce::Button*> (find ("updateSound"))->triggerClick(); wait();
+    check ("update button switches to the current sound", value ("enhMode") > 0.5f && value ("earModel") > 0.5f && ! find ("updateSound")->isVisible());
+
+    auto* in = slider (ParamID::input);
+    in->onDragStart(); in->setValue (6.0, juce::sendNotificationSync); in->onDragEnd();
+    check ("LINK: user moves In +6, Out goes to -6", std::abs (value (ParamID::output) + 6.0f) < 0.01f);
+    applySettings (proc, { "input=2", "output=1" }); wait();
+    check ("LINK: automation / presets keep their own values", std::abs (value (ParamID::input) - 2.0f) < 0.01f && std::abs (value (ParamID::output) - 1.0f) < 0.01f);
+    applySettings (proc, { "input=20", "output=20" });
+    in->onDragStart(); in->setValue (-24.0, juce::sendNotificationSync); in->setValue (20.0, juce::sendNotificationSync); in->onDragEnd();
+    check ("LINK: there and back past the limit returns to the start", std::abs (value (ParamID::output) - 20.0f) < 0.01f);
+    std::printf (fails == 0 ? "WINDOW TEST PASSED\n" : "WINDOW TEST: %d FAILED\n", fails);
+    return fails;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -410,9 +474,7 @@ int main (int argc, char** argv)
         ClarityAudioProcessor proc; const double sr = 48000; const int bs = 480;
         proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
         if (argc > 3) proc.setCurrentProgram (juce::String (argv[3]).getIntValue());
-        for (int i = 4; i < argc; ++i)   // parameterID=value
-            if (const auto kv = juce::StringArray::fromTokens (argv[i], "=", ""); kv.size() == 2)
-                if (auto* prm = proc.apvts.getParameter (kv[0])) prm->setValueNotifyingHost (prm->convertTo0to1 (kv[1].getFloatValue()));
+        applySettings (proc, juce::StringArray (argv + 4, std::max (0, argc - 4)));   // further arguments: parameterID=value
         juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; std::mt19937 rng (5); std::normal_distribution<float> nd (0, 1);
         juce::FileOutputStream os (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2])); os.setPosition (0); os.truncate();
         for (int b = 0; b < (int) (6 * sr / bs); ++b)
@@ -429,14 +491,13 @@ int main (int argc, char** argv)
         }
         return 0;
     }
+    if (argc > 1 && juce::String (argv[1]) == "--windowtest") return windowTest();
     if (argc > 1 && juce::String (argv[1]) == "--bench")
     {
         ClarityAudioProcessor proc; const double sr = 48000; const int bs = 256;
         proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
         if (argc > 2) proc.setCurrentProgram (juce::String (argv[2]).getIntValue());
-        for (int i = 3; i < argc; ++i)   // further arguments: parameterID=value
-            if (const auto kv = juce::StringArray::fromTokens (argv[i], "=", ""); kv.size() == 2)
-                if (auto* prm = proc.apvts.getParameter (kv[0])) prm->setValueNotifyingHost (prm->convertTo0to1 (kv[1].getFloatValue()));
+        applySettings (proc, juce::StringArray (argv + 3, std::max (0, argc - 3)));   // further arguments: parameterID=value
         juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; juce::Random r;
         const int blocks = (int) (10 * sr / bs);
         const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -450,6 +511,7 @@ int main (int argc, char** argv)
     proc.setPlayConfigDetails (2, 2, sr, bs);
     proc.prepareToPlay (sr, bs);
     if (argc > 2) proc.setCurrentProgram (juce::String (argv[2]).getIntValue());
+    if (argc > 5) applySettings (proc, juce::StringArray (argv + 5, argc - 5));   // <png> <preset> <buttons> <width> id=value ...
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi;
     std::mt19937 rng (3); std::normal_distribution<float> nd (0, 1);
@@ -469,13 +531,9 @@ int main (int argc, char** argv)
     }
     if (argc > 3)
     {
-        std::function<juce::Component* (juce::Component*, const juce::String&)> find = [&] (juce::Component* c, const juce::String& id) -> juce::Component* {
-            if (c->getComponentID() == id || c->getName() == id) return c;
-            for (auto* ch : c->getChildren()) if (auto* r = find (ch, id)) return r;
-            return nullptr; };
         // several buttons: "tabShaper,details1" (clicked in order)
         for (auto& id : juce::StringArray::fromTokens (argv[3], ",", ""))
-            if (auto* b = dynamic_cast<juce::Button*> (find (ed.get(), id))) b->triggerClick();
+            if (auto* b = dynamic_cast<juce::Button*> (findComponent (ed.get(), id))) b->triggerClick();
     }
     if (argc > 4) ed->setSize (juce::String (argv[4]).getIntValue(), juce::roundToInt (juce::String (argv[4]).getIntValue() * 740.0f / 1060.0f));
     juce::MessageManager::getInstance()->runDispatchLoopUntil (300);

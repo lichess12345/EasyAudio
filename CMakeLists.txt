@@ -55,22 +55,18 @@ if(CLARITY_CLAP)
         CLAP_FEATURES audio-effect restoration mastering mixing stereo)
 endif()
 
-target_sources(ClarityXL PRIVATE
-    Source/SpectralEngine.cpp
-    Source/Enhancer.cpp Source/HarmonicEq.cpp
-    Source/MotionStage.cpp
-    Source/Crossover.cpp
-    Source/Shaper.cpp
-    Source/TruePeakGuard.cpp
-    Source/mmc/GainComputer.cpp
-    Source/StereoTools.cpp Source/AmbienceSide.cpp
-    Source/CharacterChain.cpp
-    Source/Analyzer.cpp
-    Source/Loudness.cpp
-    Source/TransientStage.cpp
-    Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp
-)
+# Sound processing without parameters or window
+set(DSP_CHAIN Source/Enhancer.cpp Source/HarmonicEq.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp
+    Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp)
+# The whole plugin: used by the plugin itself and by ClaritySnapshot
+set(PLUGIN_SOURCES ${DSP_CHAIN}
+    Source/SpectralEngine.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp
+    Source/Parameters.cpp Source/Presets.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp
+    Source/ui/Theme.cpp Source/ui/Controls.cpp Source/ui/MainView.cpp Source/ui/ResynthStrip.cpp Source/ui/ReductionGraph.cpp
+    Source/ui/MotionPanel.cpp Source/ui/ShaperPanel.cpp Source/ui/AnalyzerView.cpp Source/ui/MeterStrip.cpp
+    Source/ui/SidePanel.cpp Source/ui/DeClickPanel.cpp Source/ui/PresetBar.cpp Source/ui/QualityPopup.cpp)
+
+target_sources(ClarityXL PRIVATE ${PLUGIN_SOURCES})
 
 target_compile_definitions(ClarityXL PUBLIC
     JUCE_WEB_BROWSER=0
@@ -106,7 +102,7 @@ if(CLARITY_BUILD_TESTS)
     juce_add_console_app(ClarityEngineTest PRODUCT_NAME "ClarityEngineTest")
     target_sources(ClarityEngineTest PRIVATE Source/SpectralEngine.cpp Tests/EngineTest.cpp)
     juce_add_console_app(ClarityEnhanceTest PRODUCT_NAME "ClarityEnhanceTest")
-    target_sources(ClarityEnhanceTest PRIVATE Source/Enhancer.cpp Source/HarmonicEq.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Tests/EnhanceTest.cpp)
+    target_sources(ClarityEnhanceTest PRIVATE ${DSP_CHAIN} Tests/EnhanceTest.cpp)
     target_include_directories(ClarityEnhanceTest PRIVATE Source)
     target_compile_definitions(ClarityEnhanceTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityEnhanceTest PRIVATE juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
@@ -120,7 +116,7 @@ if(CLARITY_BUILD_TESTS)
     add_executable(ClarityTransientTest Tests/TransientTest.cpp Source/Loudness.cpp Source/TransientStage.cpp)
 
     juce_add_console_app(ClarityLatencyProbe PRODUCT_NAME "ClarityLatencyProbe")
-    target_sources(ClarityLatencyProbe PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/HarmonicEq.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Source/TransientStage.cpp Tests/LatencyProbe.cpp)
+    target_sources(ClarityLatencyProbe PRIVATE Source/SpectralEngine.cpp ${DSP_CHAIN} Source/TransientStage.cpp Tests/LatencyProbe.cpp)
     target_include_directories(ClarityLatencyProbe PRIVATE Source)
     target_compile_definitions(ClarityLatencyProbe PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(ClarityLatencyProbe PRIVATE juce::juce_dsp juce::juce_core PUBLIC juce::juce_recommended_config_flags)
@@ -136,7 +132,7 @@ if(CLARITY_BUILD_TESTS)
     if (MSVC)
         target_link_options(ClaritySnapshot PRIVATE /STACK:16777216)   # the self-test keeps many processors on the stack (default: 1 MB)
     endif()
-    target_sources(ClaritySnapshot PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/HarmonicEq.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Tests/Snapshot.cpp)
+    target_sources(ClaritySnapshot PRIVATE ${PLUGIN_SOURCES} Tests/Snapshot.cpp)
     target_include_directories(ClaritySnapshot PRIVATE Source)
     target_compile_definitions(ClaritySnapshot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
         JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0
