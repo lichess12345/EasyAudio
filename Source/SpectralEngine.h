@@ -17,7 +17,7 @@
 //  rotation is added back, so strong cleaning leaves no "holes" (musical-noise gurgle). The fill
 //  energy is capped at -12 dB of the (smoothed) removed energy per bin; 0 = not computed at all.
 //  Punch protection (EngineParams::transient, Lite 1.1): a sudden level rise in one of four zones (40 Hz - 6 kHz) is a hit.
-//  For its first ~50 ms the whole mask opens (both parts), so drums keep their attack.
+//  For its first ~30 ms only the energy that the hit adds passes; what sounded before it (whistles, shimmer) stays cleaned.
 //  Optional masking (EngineParams::masking): the artifact reduction is limited to artifacts that
 //  stick out of the masking threshold of the wanted (harmonic + percussive) signal, after the
 //  Johnston model as used in noise-repellent / libspecbleach, on 1-ERB bands with rounded-exponential filters; 1.0 model: 1-Bark bands, Schroeder spreading
@@ -130,6 +130,9 @@ private:
     static constexpr int numZones = 4;
     std::array<float, numZones> zoneDb {};            // slow level per zone: what a hit has to rise above
     float hit = 0.0f;                                 // 1 at a hit, then falls
+    void findNewEnergy();                             // fills newShare
+    std::vector<float> newShare;                      // per bin: share of the power that the hit added, 0..1
+    std::vector<double> newPrefix, powerPrefix;
 
     // hearing models: [0] = 1.0 (Bark bands, Schroeder spreading, octave widths), [1] = ERB scale
     static constexpr int maxBands = 52;

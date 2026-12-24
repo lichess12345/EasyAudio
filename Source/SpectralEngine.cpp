@@ -130,6 +130,7 @@ void SpectralEngine::prepare (double sampleRate, int /*maxBlockSize*/, int numCh
     fillPow.assign (nb, 0.0f); fillRemPow.assign (nb, 0.0f);
     fillPrefix.assign (nb + 1, 0.0); fillPrefix2.assign (nb + 1, 0.0);
     fillSpec.assign ((size_t) fftSize * 2, 0.0f);
+    newShare.assign (nb, 0.0f); newPrefix.assign (nb + 1, 0.0); powerPrefix.assign (nb + 1, 0.0);
     redDb.assign (nb, 0.0f); fillD.assign (nb, 0.0f);
     fillPhase.assign (nb, 0);
     for (size_t i = 0; i < phCos.size(); ++i)
@@ -290,7 +291,7 @@ void SpectralEngine::processFrame (const EngineParams& p)
 float SpectralEngine::hitProtection (float amount)
 {
     static constexpr std::array<float, numZones + 1> edgeHz { 40.0f, 150.0f, 600.0f, 2000.0f, 6000.0f };
-    constexpr float averageSec = 0.08f, holdSec = 0.05f;   // average before a hit, fade of the protection after it
+    constexpr float averageSec = 0.08f, holdSec = 0.03f;   // average before a hit, fade of the protection after it
     constexpr float startDb = 2.0f, fullDb = 6.0f;         // rise where the protection starts / is complete
     const float hopSec = (float) hop / (float) sr;
     const float average = std::exp (-hopSec / averageSec);
@@ -317,6 +318,25 @@ float SpectralEngine::hitProtection (float amount)
     hit = std::max (strongest, hit * std::exp (-hopSec / holdSec));
     const float open = 1.0f - clamp01 (amount);
     return hit * (1.0f - open * open);
+}
+
+// Share of each bin's power that was not there before (0..1). The median over time still shows the sound before the
+// hit, so power above it is new. Averaged over neighbouring bins: single bins jump too much and would sound watery.
+void SpectralEngine::findNewEnergy()
+{
+    constexpr int reach = 4;
+    newPrefix[0] = powerPrefix[0] = 0.0;
+    for (size_t k = 0; k < (size_t) numBins; ++k)
+    {
+        const double power = (double) mag[k] * mag[k], before = (double) harm[k] * harm[k];
+        newPrefix[k + 1] = newPrefix[k] + std::max (0.0, power - before);
+        powerPrefix[k + 1] = powerPrefix[k] + power;
+    }
+    for (int k = 0; k < numBins; ++k)
+    {
+        const auto a = (size_t) std::max (0, k - reach), b = (size_t) std::min (numBins, k + reach + 1);
+        newShare[(size_t) k] = clamp01 ((float) ((newPrefix[b] - newPrefix[a]) / (powerPrefix[b] - powerPrefix[a] + 1e-20)));
+    }
 }
 
 void SpectralEngine::computeGains (const EngineParams& p)
@@ -378,7 +398,8 @@ void SpectralEngine::computeGains (const EngineParams& p)
         if (binHz[k] > 200.0f && magDb[k] > -80.0f) { fluxSum += std::max (0.0f, magDb[k] - prevMagDb[k]); ++fluxN; }
     const float frameFlux = fluxN > 0 ? fluxSum / (float) fluxN : 0.0f;
     const float onset = p.erbModel ? 0.0f : clamp01 ((frameFlux - 2.0f) / 6.0f) * clamp01 (p.transient);   // 1.0: artifact part only
-    const float keepHit = p.erbModel ? 1.0f - hitProtection (p.transient) : 1.0f;                           // 1.1: the whole mask
+    const float hitAmount = p.erbModel ? hitProtection (p.transient) : 0.0f;                                // 1.1: both parts
+    if (hitAmount > 0.0f) findNewEnergy();
 
     // level gates relative to the loudest bin (quiet HF content of real masters sits far below -80 dBFS/bin)
     float frameMax = -140.0f;
@@ -458,7 +479,12 @@ void SpectralEngine::computeGains (const EngineParams& p)
     {
         const float r0 = redSmooth[(size_t) std::max (0, k - 1)];
         const float r2 = redSmooth[(size_t) std::min (numBins - 1, k + 1)];
-        const float r  = keepHit * (0.25f * r0 + 0.5f * redSmooth[(size_t) k] + 0.25f * r2);
+        float r = 0.25f * r0 + 0.5f * redSmooth[(size_t) k] + 0.25f * r2;
+        if (hitAmount > 0.0f && r > 0.0f)   // what was there before stays cleaned, what the hit adds passes
+        {
+            const float g2 = dbToGain (-2.0f * r);
+            r += hitAmount * (-10.0f * std::log10 (g2 + (1.0f - g2) * newShare[(size_t) k]) - r);
+        }
         const float shelf = p.brightDb * smoothstep (4000.0f, 10000.0f, binHz[(size_t) k]);
         gains[(size_t) k] = dbToGain (shelf - r);
         redDb[(size_t) k] = r;

@@ -417,12 +417,14 @@ static int procTest()
                 }
                 return 10 * std::log10 (b / a);
             };
-            return std::pair<double, double> { change (0, 2880), change (9600, 17280) };
+            struct { double first, second, tail; } r { change (0, 2880), change (9600, 17280), change (4800, 9600) };
+            return r;
         };
         const auto off = run (0.0f), on = run (0.75f), full = run (1.0f);
-        const bool ok = off.first < -0.3 && on.first > 0.4 * off.first && full.first > 0.3 * off.first && on.second < off.second + 1.0;
-        std::printf ("punch protection: hit %+.2f dB without, %+.2f dB default, %+.2f dB full; cleaning between hits %+.2f -> %+.2f dB %s\n",
-                     off.first, on.first, full.first, off.second, on.second, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+        const bool ok = off.first < -0.3 && on.first > 0.4 * off.first && full.first > 0.3 * off.first && on.second < off.second + 1.0
+                        && full.tail < off.tail + 0.5;   // 100-200 ms after the hit the resonances are cleaned as if there was no protection
+        std::printf ("punch protection: hit %+.2f dB without, %+.2f dB default, %+.2f dB full; cleaning between hits %+.2f -> %+.2f dB, right after a hit %+.2f -> %+.2f dB (full) %s\n",
+                     off.first, on.first, full.first, off.second, on.second, off.tail, full.tail, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
     }
     std::printf (fails ? "PROCESSOR TESTS FAILED\n" : "PROCESSOR TESTS PASSED\n");
     return fails;

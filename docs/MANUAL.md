@@ -161,19 +161,19 @@ coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill
 ## 6.2 Keep Punch and Mix: drums stay drums
 
 Cleaning works on everything that stands out, and the attack of a kick or snare stands out a lot. **Keep Punch** listens
-for sudden level rises between 40 Hz and 6 kHz. At such a hit CLEAN opens for about 50 ms and then closes again, so the
-attack passes and the sound between the hits is still cleaned. Hi-hats do not open it, because shimmer sits in the same range.
+for sudden level rises between 40 Hz and 6 kHz. At such a hit it splits every frequency into what was already there and
+what the hit adds: the new part passes for about 30 ms, the old part (whistles, resonances, shimmer) is still cleaned. Hi-hats do not open it, because shimmer sits in the same range.
 
-- **0.75** (default): most of the attack passes. **1.00**: almost untouched. **0**: off.
-- Measured on two finished tracks at default settings, first 60 ms of the kick. Most of the loss was at 1-2 kHz and above
-  8 kHz; the bass itself (60-150 Hz) lost only 0.3 dB:
+- **0.75** (default): most of the attack passes. **1.00**: the attack is almost untouched. **0**: off.
+- Measured with drums over a bed with a 1.45 kHz whistle and shimmer (level of the drum attack that is lost, first 40 ms):
 
 | Range | Keep Punch 0 | 0.75 (default) |
 |---|---|---|
-| 1-2 kHz | -4.4 / -1.3 dB | -1.4 / -0.3 dB |
-| 8-16 kHz | -3.4 / -4.1 dB | -0.8 / -0.7 dB |
+| 1-2 kHz | -1.4 dB | -0.1 dB |
+| 2-6 kHz | -2.0 dB | -0.4 dB |
+| 6-14 kHz | -5.3 dB | -0.8 dB |
 
-- The price: between the hits CLEAN works a little less, too. If shimmer comes back, lower Keep Punch.
+- 100-250 ms after a hit the whistle stays cleaned by 6.9 dB (the same as with Keep Punch 0), the shimmer range by 10.6 instead of 11.5 dB.
 
 **Mix** blends the untouched original back in. Both paths have the same delay, so nothing is smeared or cancelled.
 Lower Mix when the whole result sounds too thin; use Keep Punch when only the drums suffer.
