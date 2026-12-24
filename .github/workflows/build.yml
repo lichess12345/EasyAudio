@@ -134,7 +134,7 @@ jobs:
 
       - name: Configure (Windows x64)
         if: runner.os == 'Windows'
-        run: cmake -S . -B build -A x64 -T ClangCL -D${env:TEST_OPTION}=ON   # KFR's FFT is up to 20x slower when built with MSVC
+        run: cmake -S . -B build -A x64 -T ClangCL -D${{ env.TEST_OPTION }}=ON   # KFR's FFT is up to 20x slower when built with MSVC
 
       - name: Configure (macOS Universal)
         if: runner.os == 'macOS'
