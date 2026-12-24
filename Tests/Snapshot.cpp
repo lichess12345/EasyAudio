@@ -3,6 +3,7 @@
 #include "PluginEditor.h"
 #include <map>
 #include "TruePeakGuard.h"
+#include <chrono>
 #include <random>
 #include <cstdlib>
 #include <new>
@@ -723,6 +724,30 @@ int main (int argc, char** argv)
                 std::printf ("%s\t%s\t%s\t%s\n", r->getParameterID().toRawUTF8(), r->getName (64).toRawUTF8(),
                              range.toRawUTF8(), r->getText (r->getDefaultValue(), 32).toRawUTF8());
             }
+        return 0;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "--bench")   // CPU load with a factory preset: best of 11 runs of 10 s noise
+    {
+        using Clock = std::chrono::steady_clock;
+        const int bs = 480;
+        auto proc = std::make_unique<ClarityAudioProcessor>();
+        proc->setPlayConfigDetails (2, 2, 48000, bs); proc->prepareToPlay (48000, bs);
+        proc->setCurrentProgram (juce::String (argv[2]).getIntValue());
+        juce::AudioBuffer<float> in (2, 1000 * bs), buf (2, bs); juce::MidiBuffer midi; std::mt19937 rng (5); std::normal_distribution<float> nd (0, 0.1f);
+        for (int c = 0; c < 2; ++c) for (int i = 0; i < in.getNumSamples(); ++i) in.setSample (c, i, nd (rng));
+        double best = 1e99;
+        for (int run = 0; run < 12; ++run)
+        {
+            double sum = 0;
+            for (int b = 0; b < 1000; ++b)
+            {
+                for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, in, c, b * bs, bs);
+                const auto t = Clock::now(); proc->processBlock (buf, midi);
+                sum += std::chrono::duration<double> (Clock::now() - t).count();
+            }
+            if (run > 0) best = std::min (best, sum);
+        }
+        std::printf ("preset %s: %.2f %% of one core\n", argv[2], best * 10.0);
         return 0;
     }
     if (argc > 2 && juce::String (argv[1]) == "--dump")   // raw float output of 6 s of test audio (bit-exact comparisons between builds)
