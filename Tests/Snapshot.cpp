@@ -57,6 +57,83 @@ static int procTest()
     }
     run ([&] (auto& p) { setP (p, ParamID::bypass, 1); }, 1000, o, lat);
     double e = errVsDelayed (o, lat, 1000); std::printf ("bypass: latency %d samples (%.1f ms), max err %.2e %s\n", lat, lat / sr * 1000, e, e < 1e-6 ? "OK" : "FAIL"); fails += e < 1e-6 ? 0 : 1;
+    {   // Lite 1.1: Wet, UP FLOOR follows THRESH, CEILING without SHAPER, Tape
+        auto check = [&] (const char* what, bool ok, const juce::String& detail = {}) { std::printf ("%s %s %s\n", what, detail.toRawUTF8(), ok ? "OK" : "FAIL"); fails += ok ? 0 : 1; };
+        using Settings = std::vector<std::pair<juce::String, float>>;
+        // 4 s of a tone through the plugin; returns the left channel, `ref` gets the latency-matched input
+        auto tone = [&] (const Settings& settings, double hz, float amp, std::vector<float>& ref) {
+            ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs); p.prepareToPlay (sr, bs);
+            for (auto& s : settings) setP (p, s.first.toRawUTF8(), s.second);
+            const int latency = p.getLatencySamples(); juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; std::vector<float> out; ref.clear();
+            for (long long t0 = 0; t0 < (long long) (4 * sr); t0 += bs) {
+                for (int i = 0; i < bs; ++i) { const float v = amp * (float) std::sin (2 * M_PI * hz * (double) (t0 + i) / sr); buf.setSample (0, i, v); buf.setSample (1, i, v);
+                                               ref.push_back (amp * (float) std::sin (2 * M_PI * hz * (double) (t0 + i - latency) / sr)); }
+                p.processBlock (buf, midi);
+                for (int i = 0; i < bs; ++i) out.push_back (buf.getSample (0, i)); }
+            return out; };
+        auto level = [&] (const std::vector<float>& v) { double e = 0; const size_t from = v.size() * 3 / 4; for (size_t i = from; i < v.size(); ++i) e += (double) v[i] * v[i]; return 10 * std::log10 (e / (double) (v.size() - from) + 1e-30); };
+        std::vector<float> ref;
+        const Settings heavy { { ParamID::strength, 1 }, { ParamID::autoGain, 0 }, { ParamID::satOn, 1 }, { ParamID::sp (1, "On"), 1 }, { ParamID::sp (1, "Drive"), 18 } };
+        {   // 0 % is the original in time
+            auto s = heavy; s.push_back ({ ParamID::wet, 0 });
+            const auto o = tone (s, 1000, 0.25f, ref); double worst = 0;
+            for (size_t i = o.size() / 2; i < o.size(); ++i) worst = std::max (worst, (double) std::abs (o[i] - ref[i]));
+            check ("Wet 0 %: only the original, in time;", worst < 1e-6, "max err " + juce::String (worst, 8));
+        }
+        for (double hz : { 60.0, 150.0, 1000.0, 2500.0, 9000.0 })   // half and half must not cancel (comb filter), Linear Phase bands
+        {
+            const Settings s { { ParamID::strength, 0 }, { ParamID::resDepth, 0 }, { ParamID::autoGain, 0 }, { ParamID::xMode, 3 }, { ParamID::satOn, 1 },
+                               { ParamID::sp (0, "Out"), 0.01f }, { ParamID::sp (0, "On"), 1 }, { ParamID::sp (0, "Ceil"), 0 }, { ParamID::wet, 0.5f } };
+            const auto o = tone (s, hz, 0.05f, ref); const double d = level (o) - level (ref);
+            check ("Wet 50 %: no cancellation;", std::abs (d) < 0.3, juce::String (hz, 0) + " Hz " + juce::String (d, 2) + " dB");
+        }
+        {   // quiet tone 32 dB below THRESH: lifted with the old fixed floor, left alone when the floor follows
+            Settings s { { ParamID::strength, 0 }, { ParamID::resDepth, 0 }, { ParamID::autoGain, 0 }, { ParamID::satOn, 1 }, { ParamID::sp (1, "DynOn"), 1 }, { ParamID::sp (1, "DynDir"), 2 },
+                         { ParamID::sp (1, "DynThr"), -18 }, { ParamID::sp (1, "DynFloor"), -60 }, { ParamID::sp (1, "DynFloorLink"), 0 } };
+            const double manual = level (tone (s, 700, 0.00316f, ref)) - level (ref);
+            s.back().second = 1;
+            const double linked = level (tone (s, 700, 0.00316f, ref)) - level (ref);
+            s.push_back ({ ParamID::sp (1, "DynFloorGap"), 40 });
+            const double wide = level (tone (s, 700, 0.00316f, ref)) - level (ref);
+            check ("UP FLOOR switch:", manual > 6 && linked < 0.5 && wide > 6, "fixed -60 dB lifts " + juce::String (manual, 1) + ", follows at 12 dB " + juce::String (linked, 1) + ", at 40 dB " + juce::String (wide, 1) + " dB;");
+        }
+        {   // a state from before the switch existed keeps its fixed floor
+            ClarityAudioProcessor a, b; juce::MemoryBlock mb; a.getStateInformation (mb);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()); int removed = 0;
+            std::function<void (juce::XmlElement&)> strip = [&] (juce::XmlElement& e) {
+                for (auto* c = e.getFirstChildElement(); c != nullptr;) { auto* next = c->getNextElement();
+                    if (c->getStringAttribute ("id").endsWith ("DynFloorLink")) { e.removeChildElement (c, true); ++removed; } else strip (*c);
+                    c = next; } };
+            strip (*xml); juce::AudioProcessor::copyXmlToBinary (*xml, mb); b.setStateInformation (mb.getData(), (int) mb.getSize());
+            const bool fresh = a.apvts.getRawParameterValue (ParamID::sp (1, "DynFloorLink"))->load() > 0.5f, old = b.apvts.getRawParameterValue (ParamID::sp (1, "DynFloorLink"))->load() > 0.5f;
+            check ("UP FLOOR: new projects follow, old ones keep their value;", removed == 3 && fresh && ! old);
+        }
+        {   // CEILING works on its own
+            const auto o = tone ({ { ParamID::strength, 0 }, { ParamID::autoGain, 0 }, { ParamID::satOn, 0 }, { ParamID::clipOn, 1 }, { ParamID::clipCeil, -6 }, { ParamID::output, 12 } }, 1000, 0.5f, ref);
+            double pk = 0; for (size_t i = o.size() / 2; i < o.size(); ++i) pk = std::max (pk, (double) std::abs (o[i]));
+            check ("CEILING without SHAPER:", pk <= 0.5013 && pk > 0.45, "peak " + juce::String (20 * std::log10 (pk), 2) + " dB (set -6);");
+        }
+        {   // Tape alone: quiet = unchanged, any drive = bounded, and the way up differs from the way down
+            clarity::TapeHysteresis q; q.start (0); double in = 0, out = 0;
+            for (int i = 0; i < 48000; ++i) { const double h = 0.001 * std::sin (2 * M_PI * 1000 * i / 192000.0), y = q.process (h); in += h * h; out += y * y; }
+            const double quietDb = 10 * std::log10 (out / in);
+            clarity::TapeHysteresis w; w.start (0); std::mt19937 rng (3); std::normal_distribution<double> nd (0, 200); bool bounded = true;
+            for (int i = 0; i < 400000; ++i) { const double y = w.process (nd (rng)); bounded = bounded && std::isfinite (y) && std::abs (y) <= 1.0001; }
+            clarity::TapeHysteresis l; l.start (0); double up = 0, down = 0;
+            for (int i = 0; i <= 3000; ++i) { const double h = 2 * std::sin (2 * M_PI * i / 1000.0), y = l.process (h); if (i == 2000) up = y; if (i == 2500) down = y; }
+            check ("Tape:", std::abs (quietDb) < 0.1 && bounded && down - up > 0.05, "quiet gain " + juce::String (quietDb, 2) + " dB, loop " + juce::String (down - up, 3) + ";");
+        }
+        for (int band = 0; band < 3; ++band)   // Tape in each band by itself
+        {
+            const double hz = band == 0 ? 60 : band == 1 ? 700 : 5000;
+            Settings s { { ParamID::strength, 0 }, { ParamID::resDepth, 0 }, { ParamID::autoGain, 0 }, { ParamID::satOn, 1 }, { ParamID::sp (band, "On"), 1 }, { ParamID::sp (band, "Curve"), 6 }, { ParamID::sp (band, "Drive"), 12 } };
+            const auto o = tone (s, hz, 0.25f, ref);
+            auto part = [&] (double f) { double a = 0, b = 0; const size_t from = o.size() / 2; for (size_t i = from; i < o.size(); ++i) { const double w = 2 * M_PI * f * (double) i / sr; a += o[i] * std::cos (w); b += o[i] * std::sin (w); }
+                                         return 20 * std::log10 (2 * std::hypot (a, b) / (double) (o.size() - from) + 1e-12); };
+            const double h3 = part (3 * hz) - part (hz), h2 = part (2 * hz) - part (hz);
+            check ("Tape in the plugin:", h3 > -40 && h3 < -6 && h2 < -60, juce::String (hz, 0) + " Hz, 3rd harmonic " + juce::String (h3, 1) + " dB, 2nd " + juce::String (h2, 1) + " dB;");
+        }
+    }
     {   // a glided control must arrive at exactly its setting, at every sample rate and within 200 ms (otherwise bypass is never bit-exact)
         bool ok = true;
         for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
