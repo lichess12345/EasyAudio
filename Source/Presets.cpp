@@ -103,7 +103,9 @@ bool ClarityAudioProcessor::saveUserPreset (const juce::String& name)
 // States and presets saved before Lite 1.1 keep the exciter and the hearing model they were made with
 static void upgradeState (juce::ValueTree& tree)
 {
-    for (auto* id : { ParamID::enhMode, ParamID::earModel })
+    juce::StringArray ids { ParamID::enhMode, ParamID::earModel };
+    for (int b = 0; b < 3; ++b) ids.add (ParamID::sp (b, "DynFloorLink"));
+    for (auto& id : ids)
     {
         if (tree.getChildWithProperty ("id", id).isValid()) continue;
         juce::ValueTree prm ("PARAM");

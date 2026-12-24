@@ -56,6 +56,7 @@ void SpectralEngine::prepare (double sampleRate, int /*maxBlockSize*/, int numCh
 {
     sr      = sampleRate > 0 ? sampleRate : 44100.0;
     numCh   = std::max (1, numChannels);
+    mixGlide.prepare (sr);
     fftOrder = (sr > 60000.0 ? 12 : 11) + std::clamp (orderOffset, -2, 1);   // base ~43 ms window at any rate
     fftSize = 1 << fftOrder;
     hop     = fftSize / 4;
@@ -185,10 +186,9 @@ void SpectralEngine::process (float* const* ch, int numChannels, int numSamples,
 {
     const int nc = std::min (numChannels, numCh);
     const float outGain = dbToGain (p.outputDb);
-    const float mix = clamp01 (p.mix);
-
     for (int i = 0; i < numSamples; ++i)
     {
+        const float mix = mixGlide.step (clamp01 (p.mix));
         for (int c = 0; c < nc; ++c)
         {
             const float x   = ch[c][i];

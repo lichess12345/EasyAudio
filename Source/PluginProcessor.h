@@ -3,6 +3,7 @@
 #include "SpectralEngine.h"
 #include "CharacterChain.h"
 #include "DelayLine.h"
+#include "Glide.h"
 #include "Analyzer.h"
 #include "StereoTools.h"
 #include "Loudness.h"
@@ -90,7 +91,6 @@ public:
     float abOffsetDb() const noexcept { return abOffsetShown.load(); }
     static constexpr float abMaxDb = 12.0f, abGateLufs = -60.0f;
     clarity::CharacterChain& getChain() noexcept { return chain; }
-    float suggestedLookMs() const noexcept { return chain.getSuggestedLookMs(); }
     float takeShaperDynDb (int band) noexcept { return chain.takeShaperDynDb (band); }
     float shaperDynAttackMs (int band) const noexcept { return chain.shaperDynAttackMs (band); }
     float shaperDynReleaseMs (int band) const noexcept { return chain.shaperDynReleaseMs (band); }
@@ -119,11 +119,28 @@ private:
     // Standard: one STFT (2048 @ 48k). Multi: 4096 below 2 kHz + 1024 above (less pre-echo on
     // highs/transients, finer bass resolution). Latency is constant (the 4096 engine) in both modes.
     clarity::SpectralEngine engine, engineLow, engineHigh;
-    clarity::DelayLine padStd, padHigh, dryDelay, dryTotal;
-    clarity::TruePeakGuard tpGuard;   // 1.5.9: true-peak OUT CLIP ceiling at the very end
+    clarity::DelayLine padStd, padHigh, dryDelay, dryTotal, dryWetDelay;
+    clarity::TruePeakGuard tpGuard;   // 1.5.9: true-peak CEILING at the very end
     clarity::BandSplitter split2k;            // fixed Multi-resolution split: linear phase, gentle slope
     // auto gain (output level follows the input level) + output DC removal
     double agRef = 0.0, agOut = 0.0; long long agCount = 0; float agGain = 1.0f; std::atomic<float> agShownDb { 0.0f };
+    // While a control that changes the level is moved, auto gain measures and follows much faster
+    std::vector<std::atomic<float>*> levelControls; std::vector<float> levelSeen;
+    long long agFast = 0;                      // samples left
+    bool levelControlMoved() noexcept;
+    clarity::GainGlide inGlide, outGlide;
+    clarity::Glide wetGlide, bypassGlide, routeGlide;
+    // Settings that rebuild the signal path. A change waits until the output has faded to the original (Delta: to silence),
+    // and the output comes back once the new path is filled.
+    struct Route
+    {
+        int resolution = 0, lane = 0, filterMode = 0, filterSlope = 4; bool delta = false;
+        auto all() const noexcept { return std::tie (resolution, lane, filterMode, filterSlope, delta); }
+    } route;
+    bool routeKnown = false, routeSilent = false; long long routeWait = 0;
+    void updateRoute (Route wanted, bool heard) noexcept;
+    void applyRouteFade (juce::AudioBuffer<float>&, int nch, int n) noexcept;
+    void applyWet (juce::AudioBuffer<float>&, int nch, int n) noexcept;
     std::array<float, 2> dcX {}, dcY {};
     // 1.0.2 A/B match: short-term loudness (3 s, BS.1770) of the latency-aligned dry and of the processed output.
     // The dry is measured all the time; the processed output only while it is really heard (not bypass, not delta),
@@ -137,15 +154,15 @@ private:
     clarity::StereoTools stereo;               // Utility-style stereo + Mid/Side EQ + air band (linear phase)
     clarity::TransientStage transStage;        // 1.4.0: de-click + transient shaper (after CLEAN, constant latency)
     // CLEAN switched back on: engines restart, dry until filled, then a short crossfade
-    bool cleanWasOn = true; int cleanFade = 1 << 30; static constexpr int fadeLen = 1024;
+    bool cleanWasOn = true; int cleanFade = 1 << 30, cleanOut = 0; static constexpr int fadeLen = 1024;
     int cleanWarmup() const noexcept { return livePrepared.load() ? engine.getLatencySamples()
                                                                   : engineLow.getLatencySamples() + split2k.getLatency(); }
     // processing stages (in signal order)
     void processClean (juce::AudioBuffer<float>&, int nch, int n, const clarity::EngineParams&, bool cleanOn);
     void removeDc (juce::AudioBuffer<float>&, int nch, int n);
     void processStereo (juce::AudioBuffer<float>&, int nch, int n, bool apply);
-    void applyAutoGain (juce::AudioBuffer<float>&, int nch, int n, float inDb);
-    juce::AudioBuffer<float> lowBuf, highBuf, dryBuf, dryTotalBuf;
+    void applyAutoGain (juce::AudioBuffer<float>&, int nch, int n);
+    juce::AudioBuffer<float> lowBuf, highBuf, dryBuf, dryTotalBuf, dryWetBuf;   // dryWetBuf: input after Volume In, in time with the output
     std::atomic<int> activeMode { 0 };
     clarity::AnalyzerCapture capture;
     clarity::CharacterChain chain;

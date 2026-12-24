@@ -9,6 +9,7 @@
 // Neutral settings = pure latency-matched delay. Activity changes are crossfaded.
 
 #include "Crossover.h"
+#include "Glide.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -77,6 +78,8 @@ private:
 
     BandSplitter split;
     std::vector<Chan> chans;
+    std::array<Glide, 4> onGlide, levelGlide;                       // per band; LEAN: per band and channel
+    std::array<std::array<Glide, 2>, 4> leanGlide;
     std::vector<std::vector<float>> bypassDly;      // pure delay (neutral path)
     int dpos = 0;
     std::array<std::vector<std::vector<float>>, 4> bandBuf;   // [band][ch][maxBlock]

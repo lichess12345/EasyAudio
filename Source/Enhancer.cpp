@@ -36,6 +36,7 @@ void Enhancer::prepare (double sampleRate, int maxBlock, int numChannels)
     envRel = std::exp (-1.0f / (0.080f * (float) sr));
 
     lastSubFreq = lastAirFreq = -1.0f;
+    for (auto& g : amounts.glide) g.prepare (sr);
     reset();
 }
 
@@ -66,7 +67,7 @@ static inline float harmonics (float x, float drive) noexcept
 
 void Enhancer::process (float* const* ch, int numChannels, int numSamples, const EnhanceParams& p)
 {
-    if (! isActive (p)) return;
+    if (! isActive (p) && isIdle()) return;
 
     if (std::abs (p.subFreq - lastSubFreq) > 0.5f || std::abs (p.airFreq - lastAirFreq) > 1.0f)
     {
@@ -84,32 +85,35 @@ void Enhancer::process (float* const* ch, int numChannels, int numSamples, const
         lastSubFreq = p.subFreq; lastAirFreq = p.airFreq;
     }
 
-    const float dLow = 2.0f + 8.0f * p.lowHarm, dMid = 2.0f + 8.0f * p.midHarm, dHigh = 2.0f + 8.0f * p.highHarm;
+    const auto start = amounts;   // both channels take the same way
     const int nc = std::min (numChannels, (int) chans.size());
 
     for (int c = 0; c < nc; ++c)
     {
         auto& st = chans[(size_t) c];
         float* d = ch[c];
+        amounts = start;
         for (int i = 0; i < numSamples; ++i)
         {
             const float x = d[i];
             float add = 0.0f;
+            const float subAmt = amounts.glide[0].step (p.sub), lowAmt = amounts.glide[1].step (p.lowHarm), midAmt = amounts.glide[2].step (p.midHarm),
+                        highAmt = amounts.glide[3].step (p.highHarm), airAmt = amounts.glide[4].step (p.air);
 
             // --- 3-band harmonic exciter ------------------------------------
-            if (p.lowHarm > 0.001f || p.midHarm > 0.001f || p.highHarm > 0.001f)
+            if (lowAmt > 0.0f || midAmt > 0.0f || highAmt > 0.0f)
             {
                 const float low  = st.lowLP.processSample (0, x);
                 const float rest = st.lowHP.processSample (0, x);
                 const float mid  = st.highLP.processSample (0, rest);
                 const float high = st.highHP.processSample (0, rest);
-                if (p.lowHarm  > 0.001f) add += st.lowHarmHP.processSample  (0, harmonics (low,  dLow))  * p.lowHarm  * 1.5f;
-                if (p.midHarm  > 0.001f) add += st.midHarmHP.processSample  (0, harmonics (mid,  dMid))  * p.midHarm  * 1.5f;
-                if (p.highHarm > 0.001f) add += st.highHarmHP.processSample (0, harmonics (high, dHigh)) * p.highHarm * 1.5f;
+                if (lowAmt  > 0.0f) add += st.lowHarmHP.processSample  (0, harmonics (low,  2.0f + 8.0f * lowAmt))  * lowAmt  * 1.5f;
+                if (midAmt  > 0.0f) add += st.midHarmHP.processSample  (0, harmonics (mid,  2.0f + 8.0f * midAmt))  * midAmt  * 1.5f;
+                if (highAmt > 0.0f) add += st.highHarmHP.processSample (0, harmonics (high, 2.0f + 8.0f * highAmt)) * highAmt * 1.5f;
             }
 
             // --- sub-octave synthesis ----------------------------------------
-            if (p.sub > 0.001f)
+            if (subAmt > 0.0f)
             {
                 const float s = st.subIn.processSample (0, x);
                 const float a = std::abs (s);
@@ -119,17 +123,17 @@ void Enhancer::process (float* const* ch, int numChannels, int numSamples, const
                 if (s > hyst || s < -hyst) st.prevSub = s;
                 const float sq = st.subSign * st.subEnv;
                 const float sub = st.subOut2.processSample (0, st.subOut1.processSample (0, sq));
-                add += sub * p.sub * 0.9f;
+                add += sub * subAmt * 0.9f;
             }
 
             // --- air: bandwidth extension --------------------------------------
-            if (p.air > 0.001f)
+            if (airAmt > 0.0f)
             {
                 const float b = st.airBand.processSample (0, x);
                 const float r = std::abs (b);
                 st.airDc += 0.001f * (r - st.airDc);
                 const float h = st.airHP2.processSample (0, st.airHP1.processSample (0, r - st.airDc));
-                add += h * p.air * kAirGain;
+                add += h * airAmt * kAirGain;
             }
 
             float y = x + add;

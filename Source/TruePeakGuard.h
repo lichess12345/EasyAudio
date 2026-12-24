@@ -1,8 +1,8 @@
 #pragma once
 // True-peak ceiling guard (1.5.9) - the last stage of the plugin (after Volume Out).
 //
-// Why: the OUT CLIP sits inside the SHAPER; Stereo, Auto Gain and Volume Out come after it and raised the
-// output up to ~6 dB above its ceiling (measured, CLARITY_CLIPSTUDY). 1.5.8 added a sample-peak clamp at the
+// Why: a clipper inside the SHAPER sits too early; Stereo, Auto Gain and Volume Out come after it and raised the
+// output up to ~6 dB above its ceiling (measured). 1.5.8 added a sample-peak clamp at the
 // end; that clamp aliases when it works hard and lets inter-sample peaks through.
 //
 // How (literature):
@@ -10,7 +10,7 @@
 //    loudness meter), the peak of the interpolated values is the true-peak estimate.
 //  - The gain is not clipped but computed: required gain g = ceiling / truePeak, a sliding minimum over the
 //    look-ahead window W and a box average over W give a smooth gain that reaches g exactly when the delayed
-//    peak arrives (the same look-ahead method as the OUT CLIP limiter). A smooth gain creates no harmonics, so
+//    peak arrives (the same look-ahead method as a studio limiter). A smooth gain creates no harmonics, so
 //    there is no aliasing (cf. Slate Digital "How we designed the Bus Clipper": true-peak limiter after the
 //    oversampled clipper; Esqueda/Bilbao/Valimaki, IEEE TSP 2016, on aliasing and overshoot of clipping).
 //  - A final clamp at the ceiling catches the estimation error of the interpolator (normally inactive).
@@ -28,7 +28,7 @@ class TruePeakGuard
 public:
     void prepare (double sampleRate, int numChannels);
     void reset() noexcept;
-    // ceilingDb: OUT CLIP ceiling; active = OUT CLIP on (otherwise pure delay)
+    // active = CEILING on (otherwise pure delay)
     void process (float* const* ch, int nch, int n, bool active, float ceilingDb) noexcept;
     int getLatencySamples() const noexcept { return latency; }
     float lastGainDb() const noexcept { return shownGainDb; }

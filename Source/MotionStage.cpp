@@ -32,6 +32,9 @@ void MotionStage::reset()
     split.reset();
     for (auto& c : chans) for (auto& b : c.b) { b.apX = b.apY = 0; }
     for (auto& d : bypassDly) std::fill (d.begin(), d.end(), 0.0f);
+    for (auto& g : levelGlide) g.prepare (rate);
+    for (auto& g : onGlide) g.prepare (rate);
+    for (auto& band : leanGlide) for (auto& g : band) g.prepare (rate);
     dpos = 0; wet = 0.0f;
 }
 
@@ -69,6 +72,7 @@ void MotionStage::processChunk (float* const* chPtr, int nc, int off, int n, con
     }
 
     float w = wet;
+    const auto onStart = onGlide, levelStart = levelGlide;   // both channels take the same way
     for (int c = 0; c < nc; ++c)
     {
         auto& st = chans[(size_t) c];
@@ -82,6 +86,7 @@ void MotionStage::processChunk (float* const* chPtr, int nc, int off, int n, con
                                                            : (lean < 0 ? 1.0f + 0.6f * lean : 1.0f));
         }
         w = wet;
+        onGlide = onStart; levelGlide = levelStart;
         int dp = dpos;
         auto& dl = bypassDly[(size_t) c];
         for (int i = 0; i < n; ++i)
@@ -95,6 +100,8 @@ void MotionStage::processChunk (float* const* chPtr, int nc, int off, int n, con
             }
 
             w = target > w ? std::min (target, w + step) : std::max (target, w - step);
+            std::array<float, 4> on, level, lean;
+            for (size_t b = 0; b < 4; ++b) { on[b] = onGlide[b].step (p.enabled && p.band[b].on ? 1.0f : 0.0f); level[b] = levelGlide[b].step (lvl[b]); lean[b] = leanGlide[b][(size_t) std::min (c, 1)].step (leanG[b]); }
             if (w <= 0.0f) { d[i] = dry; continue; }
 
             float sum = 0.0f;
@@ -102,7 +109,7 @@ void MotionStage::processChunk (float* const* chPtr, int nc, int off, int n, con
             {
                 const auto& bm = p.band[(size_t) b];
                 float s = bandBuf[(size_t) b][(size_t) c][(size_t) i];
-                if (bm.on && p.enabled)
+                if (const float amount = on[(size_t) b]; amount > 0.0f)
                 {
                     auto& bs = st.b[(size_t) b];
                     const float pr = bs.phaseRnd.next (inc[(size_t) b], st.rng);
@@ -110,7 +117,8 @@ void MotionStage::processChunk (float* const* chPtr, int nc, int off, int n, con
                     const float a = std::clamp (side * bm.spread * 0.35f + bm.motion * 0.3f * pr, -0.9f, 0.9f);
                     const float ap = a * s + bs.apX - a * bs.apY;
                     bs.apX = s; bs.apY = ap;
-                    s = ap * (1.0f + bm.motion * 0.12f * gr) * lvl[(size_t) b] * leanG[(size_t) b];
+                    const float moved = ap * (1.0f + bm.motion * 0.12f * gr) * level[(size_t) b] * lean[(size_t) b];
+                    s = amount == 1.0f ? moved : s + amount * (moved - s);
                     if ((i & 255) == 0 && c < 2) drift[(size_t) b][(size_t) c].store (pr * bm.motion);
                 }
                 else if ((i & 255) == 0 && c < 2) drift[(size_t) b][(size_t) c].store (0.0f);

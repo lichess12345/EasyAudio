@@ -64,8 +64,10 @@ void CharacterChain::process (juce::AudioBuffer<float>& buffer, int numChannels,
     }
     else if (! harmonicEq.isIdle()) harmonicEq.reset();
 
-    const auto rest = ep.withoutEqBands();
-    const bool doEnh = active && enhanceOn && Enhancer::isActive (rest);
+    auto rest = ep.withoutEqBands();
+    if (! enhanceOn) rest.sub = rest.lowHarm = rest.midHarm = rest.highHarm = rest.air = 0.0f;   // switched off: fade out
+    const bool doEnh = active && (Enhancer::isActive (rest) || ! L.enhancer.isIdle());
+    if (! doEnh) L.enhancer.rest();
     if (doEnh)
     {
         if (L.os == nullptr) L.enhancer.process (buffer.getArrayOfWritePointers(), nc, n, rest);

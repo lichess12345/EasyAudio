@@ -60,12 +60,17 @@ void StereoTools::prepare (double sampleRate, int maxBlock, int firLength, int f
     sFir.prepare (firLen, firBlock, 1);
     M.assign ((size_t) std::max (16, maxBlock), 0.0f); S = M; dL = M; dR = M;
     if (! liveMode) ambience.prepare (sr, firLen / 2, getLatency());   // same latency as the FIRs: nothing is added
-    stAmb = 0.0f;
+    prepareGlides();
     hasDesign = false; blocksSinceDesign = 1000;
     if (liveMode) redesignLive (designed);
     else          redesign (designed);
     mFir.reset(); sFir.reset();
     delay.prepare (2, getLatency());
+}
+
+void StereoTools::prepareGlides() noexcept
+{
+    for (auto* g : { &lowGlide, &highGlide, &ambGlide, &midGlide, &sideGlide, &leftGlide, &rightGlide, &listenGlide }) g->prepare (sr);
 }
 
 void StereoTools::redesign (const StereoParams& p)
@@ -124,21 +129,17 @@ void StereoTools::processLive (float* L, float* R, int n, const StereoParams& pI
     const bool stereo = R != nullptr;
     const float gM = std::pow (10.0f, p.midDb / 20.0f), gS = std::pow (10.0f, p.sideDb / 20.0f);
     const float bl = std::min (1.0f, 1.0f - p.balance), br = std::min (1.0f, 1.0f + p.balance);
-    const float inv = 1.0f / (float) std::max (1, n);
     float y[PartitionedFir::maxIRs], z[PartitionedFir::maxIRs];
     for (int i = 0; i < n; ++i)
     {
         const float l = L[i], r = stereo ? R[i] : l;
         mFir.push (0, 0.5f * (l + r), y);
         sFir.push (0, 0.5f * (l - r), z);
-        const float t = (float) (i + 1) * inv;   // per-block ramps, no zipper noise
-        const float m = (stM + t * (gM - stM)) * y[0];
-        const float s = (stS + t * (gS - stS)) * z[0];
-        const float a = stBl + t * (bl - stBl), b = stBr + t * (br - stBr);
+        const float m = midGlide.step (gM) * y[0], s = sideGlide.step (gS) * z[0];
+        const float a = leftGlide.step (bl), b = rightGlide.step (br);
         L[i] = (m + s) * a;
         if (stereo) R[i] = (m - s) * b;
     }
-    stM = gM; stS = gS; stBl = bl; stBr = br;
 }
 
 void StereoTools::process (float* L, float* R, int n, const StereoParams& p, bool apply)
@@ -160,11 +161,10 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
     float gAmb = 0.0f;
     if (apply) { gAmb = p.width - 1.0f; gHi = 1.0f; }
     if (apply && p.monoAll) gLo = gHi = gAmb = 0.0f;
-    const bool ambOn = stereo && (std::abs (gAmb) > 1.0e-4f || std::abs (stAmb) > 1.0e-4f);
+    const bool ambOn = stereo && (std::abs (gAmb) > 1.0e-4f || std::abs (ambGlide.get()) > 1.0e-4f);
     const float gM = apply ? std::pow (10.0f, p.midDb / 20.0f) : 1.0f, gS = apply ? std::pow (10.0f, p.sideDb / 20.0f) : 1.0f;
     const float bl = apply ? std::min (1.0f, 1.0f - p.balance) : 1.0f, br = apply ? std::min (1.0f, 1.0f + p.balance) : 1.0f;
-    const bool listen = apply && p.audition;
-    const float inv = 1.0f / (float) std::max (1, n);
+    const float listen = apply && p.audition ? 1.0f : 0.0f;
 
     // pure-delay copy of the input (used for bypass / delta, always fed so switching is seamless)
     if ((int) dL.size() < n) { dL.resize ((size_t) n); dR.resize ((size_t) n); }
@@ -183,7 +183,7 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
         }
         std::copy (dL.begin(), dL.begin() + n, L);
         if (stereo) std::copy (dR.begin(), dR.begin() + n, R);
-        stLo = stHi = stM = stS = stBl = stBr = 1.0f; stAmb = 0.0f;
+        prepareGlides();   // start at the settings again
         return;
     }
     for (int i = 0; i < n; ++i)
@@ -191,22 +191,18 @@ void StereoTools::process (float* L, float* R, int n, const StereoParams& p, boo
         const float l = L[i], r = stereo ? R[i] : l;
         mFir.push (0, 0.5f * (l + r), y);
         sFir.push (0, 0.5f * (l - r), z);
-        M[(size_t) i] = listen ? y[0] : y[0] + y[1];
-        S[(size_t) i] = z[0];          // low side
-        L[i] = z[1];                   // high side (temp)
-        dL[(size_t) i] = ambience.push (l, r, ambOn);   // room side (dL itself is only needed for the bypass path)
+        const float above = 1.0f - listenGlide.step (listen);   // 0 = only the bass is heard
+        M[(size_t) i] = y[0] + above * y[1];
+        S[(size_t) i] = lowGlide.step (gLo) * z[0] + above * (highGlide.step (gHi) * z[1]
+                                                             + ambGlide.step (gAmb) * ambience.push (l, r, ambOn));   // low side, high side, room
     }
     for (int i = 0; i < n; ++i)
     {
-        const float t = (float) (i + 1) * inv;   // per-block ramps, no zipper noise
-        const float gl = stLo + t * (gLo - stLo), gh = stHi + t * (gHi - stHi), ga = stAmb + t * (gAmb - stAmb);
-        const float m  = (stM + t * (gM - stM)) * M[(size_t) i];
-        const float s  = (stS + t * (gS - stS)) * (gl * S[(size_t) i] + (listen ? 0.0f : gh * L[i] + ga * dL[(size_t) i]));
-        const float a  = stBl + t * (bl - stBl), b = stBr + t * (br - stBr);
+        const float m = midGlide.step (gM) * M[(size_t) i], s = sideGlide.step (gS) * S[(size_t) i];
+        const float a = leftGlide.step (bl), b = rightGlide.step (br);
         L[i] = (m + s) * a;
         if (stereo) R[i] = (m - s) * b;
     }
-    stLo = gLo; stHi = gHi; stAmb = gAmb; stM = gM; stS = gS; stBl = bl; stBr = br;
 }
 
 } // namespace clarity

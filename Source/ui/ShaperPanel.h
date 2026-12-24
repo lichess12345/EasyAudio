@@ -2,7 +2,7 @@
 #include "Controls.h"
 
 // SHAPER page (one page). One column per band: where it acts (STEREO, HITS/TAILS),
-// PUNCH / TAIL, DYNAMICS, SATURATION, OUTPUT; the output clipper runs along the bottom. A block that is off is folded.
+// PUNCH / TAIL, DYNAMICS, SATURATION, OUTPUT. A block that is off is folded.
 class ShaperPanel : public juce::Component, private juce::Timer
 {
 public:
@@ -20,9 +20,9 @@ private:
     // What decides the look of one band; the panel is laid out again when it changes.
     struct BandState
     {
-        bool dynOn, satOn, autoAttack, autoRelease, expertOpen, punchChanged, satChanged;
+        bool dynOn, satOn, autoAttack, autoRelease, expertOpen, punchChanged, satChanged, floorLinked;
         int direction, speed, harmonics, curve;
-        auto all() const { return std::tie (dynOn, satOn, autoAttack, autoRelease, expertOpen, punchChanged, satChanged, direction, speed, harmonics, curve); }
+        auto all() const { return std::tie (dynOn, satOn, autoAttack, autoRelease, expertOpen, punchChanged, satChanged, floorLinked, direction, speed, harmonics, curve); }
         bool operator== (const BandState& other) const { return all() == other.all(); }
     };
     BandState readState (int band) const;
@@ -45,8 +45,8 @@ private:
     ClarityAudioProcessor& proc;
     struct Col
     {
-        ui::Control ms, ts, trAtk, trSus, thr, ratio, dynRange, upRatio, floor, att, rel, drive, out;
-        ui::ParamButton dynOn { "DYNAMICS" }, satOn { "SATURATION" }, autoAtt { "AUTO" }, autoRel { "AUTO" };
+        ui::Control ms, ts, trAtk, trSus, thr, ratio, dynRange, upRatio, floor, floorGap, att, rel, drive, out;
+        ui::ParamButton dynOn { "DYNAMICS" }, satOn { "SATURATION" }, autoAtt { "AUTO" }, autoRel { "AUTO" }, floorLink { "LINK" };
         juce::TextButton range, expert { "EXPERT" }, details { "..." }, punchMore { "..." };
         std::array<juce::TextButton, 4> dir { juce::TextButton { "DOWN" }, juce::TextButton { "UP" }, juce::TextButton { "DUAL" }, juce::TextButton { "EXPAND" } };
         std::array<juce::TextButton, 3> speed { juce::TextButton { "SLOW" }, juce::TextButton { "MEDIUM" }, juce::TextButton { "FAST" } };
@@ -58,13 +58,8 @@ private:
         float shownDyn = 0.0f;
     };
     std::array<Col, 3> cols;
-    ui::ParamButton clipOn { "OUT CLIP" };
-    juce::TextButton suggestBtn;
-    ui::ChoiceBox clipMode;
-    ui::Control clipCeil, clipLook;
-    int clipLine = 0;
     Popup popup;
-    bool sectionOn = true, clipShown = false;
+    bool sectionOn = true;
     std::array<int, 2> shownSplit {};                      // Hz
     std::array<BandState, 3> state {};
 };

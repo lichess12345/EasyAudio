@@ -7,8 +7,10 @@
 //           high-passed at the start frequency (AIR FREQ), level matched to a natural spectrum
 // Zero latency; runs after the spectral engine.
 
+#include "Glide.h"
 #include "HarmonicEq.h"
 #include <juce_dsp/juce_dsp.h>
+#include <array>
 #include <vector>
 
 namespace clarity
@@ -49,7 +51,12 @@ public:
         return p.sub > 0.001f || p.lowHarm > 0.001f || p.midHarm > 0.001f || p.highHarm > 0.001f || p.air > 0.001f;
     }
 
+    // An amount that went to 0 still fades out: keep calling process() until this is true
+    bool isIdle() const noexcept { for (auto& g : amounts.glide) if (! g.isAt (0.0f)) return false; return true; }
+    void rest() noexcept { for (auto& g : amounts.glide) g.jumpTo (0.0f); }   // nothing to do in this block
+
 private:
+    struct Amounts { std::array<Glide, 5> glide; } amounts;   // sub, low, mid, high, air
     struct Chan
     {
         juce::dsp::LinkwitzRileyFilter<float> lowLP, lowHP, highLP, highHP;   // 200 Hz / 4 kHz split

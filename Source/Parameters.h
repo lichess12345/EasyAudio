@@ -39,10 +39,9 @@ namespace ParamID
     inline constexpr const char* xMode      = "xoverMode";
     inline constexpr const char* xMixHz     = "xoverMixHz";
     inline constexpr const char* xSlope     = "xoverSlope";
-    inline constexpr const char* clipOn     = "clipOn";
-    inline constexpr const char* clipMode   = "clipMode";
+    inline constexpr const char* clipOn     = "clipOn";         // CEILING under VOLUME (1.0: output clipper of the SHAPER)
     inline constexpr const char* clipCeil   = "clipCeiling";
-    inline constexpr const char* clipLook   = "clipLookahead";
+    inline constexpr const char* wet        = "wet";            // Lite 1.1: original / processed sound of the whole plugin
     inline constexpr const char* autoGain   = "autoGain";
     inline constexpr const char* monoAmt    = "monoBelow";
     inline constexpr const char* monoHz     = "monoFreq";

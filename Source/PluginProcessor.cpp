@@ -10,6 +10,12 @@ ClarityAudioProcessor::ClarityAudioProcessor()
                         .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "STATE", createLayout())
 {
+    // everything that can change the level in front of auto gain
+    static const juce::StringArray other { ParamID::bypass, ParamID::delta, ParamID::abMatch, ParamID::ioLink, ParamID::output,
+                                           ParamID::wet, ParamID::clipOn, ParamID::clipCeil, ParamID::liveMode, ParamID::audition };
+    for (auto* p : getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && ! other.contains (rp->getParameterID()))
+            levelControls.push_back (apvts.getRawParameterValue (rp->getParameterID()));
 }
 
 bool ClarityAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -53,12 +59,15 @@ void ClarityAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     inLoud.prepare (sampleRate, nch); outLoud.prepare (sampleRate, nch);
     abDryLoud.prepare (sampleRate, nch, true); abWetLoud.prepare (sampleRate, nch, true);
     abWetRun = 0;   // abOffset / abGain are kept (LIVE re-prepare): the offset is still valid
-    tpGuard.prepare (sampleRate, nch);   // 1.5.9: constant latency (~1.2 ms) even while OUT CLIP is off
+    tpGuard.prepare (sampleRate, nch);   // 1.5.9: constant latency (~1.2 ms) even while CEILING is off
     const int guardLat = tpGuard.getLatencySamples();
     dryTotal.prepare (nch, lat + transLat + chain.getLatencySamples() + stereoLat);   // bypass then runs through tpGuard (pure delay)
     dryTotalBuf.setSize (nch, samplesPerBlock);
+    dryWetDelay.prepare (nch, dryTotal.len); dryWetBuf.setSize (nch, samplesPerBlock);
+    inGlide.prepare (sampleRate); outGlide.prepare (sampleRate); wetGlide.prepare (sampleRate);
+    bypassGlide.prepare (sampleRate); routeGlide.prepare (sampleRate); routeKnown = false; routeWait = 0;
     capture.sampleRate = sampleRate;
-    agRef = agOut = 0.0; agGain = 1.0f; agCount = 0; dcX = {}; dcY = {};
+    agRef = agOut = 0.0; agGain = 1.0f; agCount = 0; agFast = 0; levelSeen.clear(); dcX = {}; dcY = {};
     setLatencySamples (lat + transLat + chain.getLatencySamples() + stereoLat + guardLat);
 }
 
@@ -148,7 +157,7 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
     {
         auto& sb = s.band[(size_t) b];
         sb.on = v (ParamID::sp (b, "On")) > 0.5f;
-        sb.curve = (clarity::Curve) juce::jlimit (0, 5, (int) v (ParamID::sp (b, "Curve")));
+        sb.curve = (clarity::Curve) juce::jlimit (0, (int) clarity::Curve::Tape, (int) v (ParamID::sp (b, "Curve")));
         sb.driveDb = v (ParamID::sp (b, "Drive")); sb.ceilDb = v (ParamID::sp (b, "Ceil"));
         sb.asymAmt = v (ParamID::sp (b, "AsymAmt"));   // 'asym' follows the harmonics choice (below)
         sb.h2 = v (ParamID::sp (b, "H2")); sb.h3 = v (ParamID::sp (b, "H3"));
@@ -160,7 +169,8 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
         sb.dynAttMs = v (ParamID::sp (b, "DynAtt")); sb.dynRelMs = v (ParamID::sp (b, "DynRel"));
         sb.dynAutoAtt = v (ParamID::sp (b, "DynAutoAtt")) > 0.5f; sb.dynAutoRel = v (ParamID::sp (b, "DynAutoRel")) > 0.5f;
         sb.dynUpRatio = v (ParamID::sp (b, "DynUpRatio"));
-        sb.dynFloorDb = v (ParamID::sp (b, "DynFloor"));
+        sb.dynFloorDb = v (ParamID::sp (b, "DynFloorLink")) > 0.5f ? std::max (-90.0f, sb.dynThrDb - v (ParamID::sp (b, "DynFloorGap")))
+                                                                   : v (ParamID::sp (b, "DynFloor"));
         sb.dynRangeDb = v (ParamID::sp (b, "DynRange"));
         sb.trFocus = v (ParamID::sp (b, "TrFocus")); sb.trLengthMs = v (ParamID::sp (b, "TrLen")); sb.trSoft = v (ParamID::sp (b, "TrSoft"));
         sb.harm = juce::roundToInt (v (ParamID::sp (b, "Harm")));
@@ -170,10 +180,6 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
     }
     s.xoverHz = { v (ParamID::shX (0)), v (ParamID::shX (1)) };
     s.filter = filterCfg (apvts);
-    s.clipOn = v (ParamID::clipOn) > 0.5f;
-    s.clipMode = (int) v (ParamID::clipMode);
-    s.clipDb = v (ParamID::clipCeil);
-    s.lookMs = v (ParamID::clipLook);
     s.enabled = v (ParamID::satOn) > 0.5f;
     return s;
 }
@@ -196,22 +202,38 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, buffer.getNumSamples());
     auto on = [this] (const char* id) { return apvts.getRawParameterValue (id)->load() > 0.5f; };
-    const auto ep = currentParams();
+    auto ep = currentParams();
     const bool cleanOn = on (ParamID::cleanOn);
+    // Bypass crossfades: the processing runs on until only the original is heard
+    const float bypassTarget = ep.bypass ? 1.0f : 0.0f;
+    bypassGlide.step (bypassTarget);
+    ep.bypass = ep.bypass && bypassGlide.isAt (1.0f);
 
     const int n = buffer.getNumSamples();
     if (n > lowBuf.getNumSamples())   // host sent a bigger block than announced
     {
         lowBuf.setSize (nch, n, false, false, true); highBuf.setSize (nch, n, false, false, true); dryBuf.setSize (nch, n, false, false, true);
-        dryTotalBuf.setSize (nch, n, false, false, true);
+        dryTotalBuf.setSize (nch, n, false, false, true); dryWetBuf.setSize (nch, n, false, false, true);
     }
     // untouched input for the global bypass (before the input gain)
     for (int c = 0; c < nch; ++c) dryTotalBuf.copyFrom (c, 0, buffer, c, 0, n);
     dryTotal.process (dryTotalBuf.getArrayOfWritePointers(), nch, n);
 
+    // Off / Mid / HQ (1.5): the factor follows the sample rate so the internal Nyquist reaches ~48 kHz (Mid)
+    // or ~96 kHz (HQ): Mid = 2x at 44.1/48k, 1x from 88.2k; HQ = 4x at 44.1/48k, 2x at 88.2/96k, 1x at 176.4/192k.
+    // (1.4 states: 2x -> Mid, 4x / 8x -> HQ, the stored index is clamped)
+    const bool offline = isNonRealtime();
+    renderingNow.store (offline);
+    const int osSel = juce::roundToInt (apvts.getRawParameterValue (offline ? ParamID::osRender : ParamID::osLive)->load());
+    const auto filter = filterCfg (apvts);
+    updateRoute ({ livePrepared.load() ? 0 : (int) apvts.getRawParameterValue (ParamID::resolution)->load(),
+                   osSel <= 0 ? 0 : laneForTarget (osSel + 1, getSampleRate()), (int) filter.mode, filter.slope, ep.delta }, ! ep.bypass && ! offline);
+    ep.delta = route.delta;
+
     const float inDb = apvts.getRawParameterValue (ParamID::input)->load();
-    if (std::abs (inDb) > 0.001f && ! ep.bypass)
-        buffer.applyGain (0, n, juce::Decibels::decibelsToGain (inDb));
+    if (! ep.bypass) inGlide.process (buffer, nch, n, inDb);
+    for (int c = 0; c < nch; ++c) dryWetBuf.copyFrom (c, 0, buffer, c, 0, n);
+    dryWetDelay.process (dryWetBuf.getArrayOfWritePointers(), nch, n);
     capture.push (0, buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
     inMeter.measure (buffer, nch, n);
     inLoud.process (buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
@@ -238,30 +260,43 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 }
             }
         }
+        cleanOut = std::min (cleanFade, fadeLen);
+    }
+    else if (cleanOut > 0 && ! ep.bypass)         // just switched off: fade to the dry signal (Delta: to silence)
+    {
+        processClean (buffer, nch, n, ep, true);
+        for (int i = 0; i < n; ++i)
+        {
+            const float w = (float) cleanOut / (float) fadeLen;
+            if (cleanOut > 0) --cleanOut;
+            for (int c = 0; c < nch; ++c)
+            {
+                float* d = buffer.getWritePointer (c);
+                const float to = ep.delta ? 0.0f : dryBuf.getSample (c, i);
+                d[i] = to + w * (d[i] - to);
+            }
+        }
+    }
+    else                                          // clean off / bypass: exact delayed dry
+    {
+        cleanOut = 0;
+        for (int c = 0; c < nch; ++c) buffer.copyFrom (c, 0, dryBuf, c, 0, n);
+        if (ep.delta && ! ep.bypass)              // nothing is removed while CLEAN is off
+            for (int c = 0; c < nch; ++c) buffer.clear (c, 0, n);
     }
     cleanWasOn = cleanOn && ! ep.bypass;
-
-    if (ep.bypass || ! cleanOn)                   // clean off / bypass: exact delayed dry
-        for (int c = 0; c < nch; ++c) buffer.copyFrom (c, 0, dryBuf, c, 0, n);
-    if (ep.delta && ! cleanOn && ! ep.bypass)     // nothing is removed while CLEAN is off
-        for (int c = 0; c < nch; ++c) buffer.clear (c, 0, n);
 
     const bool wet = ! ep.bypass && ! ep.delta;
 
     // TRANSIENT (1.4.0): de-click + shaper right after CLEAN; always runs its delay (constant latency)
     transStage.process (buffer.getArrayOfWritePointers(), nch, n, currentTransient(), wet);
 
-    const auto mp = currentMotion();
-    const auto sp = currentShaper();
-    const bool offline = isNonRealtime();
-    renderingNow.store (offline);
-    // Off / Mid / HQ (1.5): the factor follows the sample rate so the internal Nyquist reaches ~48 kHz (Mid)
-    // or ~96 kHz (HQ): Mid = 2x at 44.1/48k, 1x from 88.2k; HQ = 4x at 44.1/48k, 2x at 88.2/96k, 1x at 176.4/192k.
-    // (1.4 states: 2x -> Mid, 4x / 8x -> HQ, the stored index is clamped)
-    const int osSel = juce::roundToInt (apvts.getRawParameterValue (offline ? ParamID::osRender : ParamID::osLive)->load());
-    const int lane = osSel <= 0 ? 0 : laneForTarget (osSel + 1, getSampleRate());
+    auto mp = currentMotion();
+    auto sp = currentShaper();
+    mp.filter.mode = sp.filter.mode = (clarity::XoverMode) route.filterMode;
+    mp.filter.slope = sp.filter.slope = route.filterSlope;
     // Resynthesis + Motion + Shaper (constant latency for every setting)
-    chain.process (buffer, nch, lane, currentEnhance(), on (ParamID::enhanceOn), mp, sp, wet);
+    chain.process (buffer, nch, route.lane, currentEnhance(), on (ParamID::enhanceOn), mp, sp, wet);
 
     if (ep.bypass)                                 // global bypass: bit-exact, latency-matched dry
         for (int c = 0; c < nch; ++c) buffer.copyFrom (c, 0, dryTotalBuf, c, 0, n);
@@ -272,19 +307,35 @@ void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         if (wet) removeDc (buffer, nch, n);
         processStereo (buffer, nch, n, wet);
-        if (wet && on (ParamID::autoGain)) applyAutoGain (buffer, nch, n, inDb);
-        else if (wet) agGain = 1.0f;
+        if (wet && on (ParamID::autoGain)) applyAutoGain (buffer, nch, n);
+        else if (wet && agGain != 1.0f)                // switched off: glide back to the unchanged level
+        {
+            const float g0 = agGain;
+            agGain = 1.0f + (float) std::exp (-(double) n / (0.05 * getSampleRate())) * (agGain - 1.0f);
+            if (std::abs (agGain - 1.0f) < 1.0e-4f) agGain = 1.0f;
+            buffer.applyGainRamp (0, n, g0, agGain);
+            agCount = 0;                               // measures afresh when it comes back
+        }
         agShownDb.store (juce::Decibels::gainToDecibels (agGain));
-        if (std::abs (ep.outputDb) > 0.001f)
-            buffer.applyGain (0, n, juce::Decibels::decibelsToGain (ep.outputDb));
+        if (wet) applyWet (buffer, nch, n);
+        applyRouteFade (buffer, nch, n);
+        outGlide.process (buffer, nch, n, ep.outputDb);
         applyAbMatch (buffer, nch, n, false, wet);     // measures the processed output, leaves it unchanged
+        if (! bypassGlide.isAt (0.0f))
+            for (int i = 0; i < n; ++i)
+            {
+                const float w = bypassGlide.step (bypassTarget);
+                for (int c = 0; c < nch; ++c)
+                {
+                    float& s = buffer.getWritePointer (c)[i];
+                    s += w * (dryTotalBuf.getSample (c, i) * abGain - s);
+                }
+            }
     }
-    // 1.5.9: OUT CLIP ceiling as a true-peak guard at the very end (BS.1770 4x detection, smooth look-ahead gain).
-    // Stereo, Auto Gain and Volume Out come after the SHAPER's oversampled clipper and could push the output up to
-    // ~6 dB above the ceiling (CLARITY_CLIPSTUDY). Always runs its delay (constant latency); bypass and delta pass
-    // through it unchanged in level.
+    // CEILING: a true-peak guard at the very end (BS.1770 4x detection, smooth look-ahead gain), so nothing behind it can
+    // exceed the ceiling. Always runs its delay (constant latency); bypass and delta pass through it unchanged in level.
     if (! ep.bypass)
-        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, wet && sp.enabled && sp.clipOn, sp.clipDb);
+        tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, wet && on (ParamID::clipOn), apvts.getRawParameterValue (ParamID::clipCeil)->load());
     else
         tpGuard.process (buffer.getArrayOfWritePointers(), nch, n, false, 0.0f);
     capture.push (1, buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
@@ -319,7 +370,7 @@ void ClarityAudioProcessor::processClean (juce::AudioBuffer<float>& buffer, int 
     engineParams.outputDb = 0.0f;                 // output gain is applied at the very end
     engineParams.bypass = false;
     if (! cleanOn) engineParams.delta = false;
-    const int mode = livePrepared.load() ? 0 : (int) apvts.getRawParameterValue (ParamID::resolution)->load();
+    const int mode = route.resolution;
     activeMode.store (mode);
 
     if (mode == 0)
@@ -363,7 +414,7 @@ void ClarityAudioProcessor::applyAbMatch (juce::AudioBuffer<float>& buffer, int 
 {
     // 1.0.2 level-matched A/B: the bypassed (latency-aligned dry) signal gets the loudness of the processed output,
     // so a bypass comparison is not won by "louder". Processed and dry loudness: BS.1770 short-term (3 s).
-    // The level is measured before the OUT CLIP guard (pure delay in bypass, ~1.2 ms: irrelevant for a 3 s window).
+    // The level is measured before the CEILING guard (pure delay in bypass, ~1.2 ms: irrelevant for a 3 s window).
     if (wet)
     {
         abWetLoud.process (buffer.getReadPointer (0), nch > 1 ? buffer.getReadPointer (1) : nullptr, n);
@@ -398,17 +449,21 @@ void ClarityAudioProcessor::applyAbMatch (juce::AudioBuffer<float>& buffer, int 
     abShownDb.store (match ? juce::Decibels::gainToDecibels (abGain) : 0.0f);
 }
 
-void ClarityAudioProcessor::applyAutoGain (juce::AudioBuffer<float>& buffer, int nch, int n, float inDb)
+void ClarityAudioProcessor::applyAutoGain (juce::AudioBuffer<float>& buffer, int nch, int n)
 {
-    // output level follows the (volume-in gained) input level: slow RMS (1.5 s), +-12 dB.
-    // reference is time aligned: dryTotal carries exactly the plugin latency.
+    // Output level follows the input level (after Volume In): slow RMS (1.5 s), +-12 dB. Both are compared in time with each
+    // other (dryWetBuf has the latency of the plugin), so turning Volume In moves both at once and needs no correction.
+    if (levelControlMoved()) agFast = getLatencySamples() + (long long) (0.5 * getSampleRate());   // until it was heard and measured
+    const bool fast = agFast > 0;
+    agFast = std::max (0LL, agFast - n);
+    if (fast) agCount = std::min (agCount, (long long) std::ceil (0.2 * getSampleRate() / n));      // average over 0.2 s, then growing again
     auto meanSquare = [nch, n] (const juce::AudioBuffer<float>& b)
     {
         double ms = 0.0;
         for (int c = 0; c < nch; ++c) { const auto r = b.getRMSLevel (c, 0, n); ms += (double) r * r; }
         return ms / std::max (1, nch);
     };
-    const double refMs = meanSquare (dryTotalBuf) * std::pow (10.0, inDb / 10.0);
+    const double refMs = meanSquare (dryWetBuf);
     const double ms = meanSquare (buffer);
     const double k = std::exp (-(double) n / (1.5 * getSampleRate()));
     const bool listening = apvts.getRawParameterValue (ParamID::audition)->load() > 0.5f;   // bass audition: hold
@@ -423,9 +478,74 @@ void ClarityAudioProcessor::applyAutoGain (juce::AudioBuffer<float>& buffer, int
     if (agRef > 1e-7 && agOut > 1e-9)
         target = (float) std::clamp (std::sqrt (agRef / agOut), 0.25, 4.0);
     const float g0 = agGain;
-    const float kk = (float) std::exp (-(double) n / (0.4 * getSampleRate()));
+    const float kk = (float) std::exp (-(double) n / ((fast ? 0.05 : 0.4) * getSampleRate()));
     agGain = target + kk * (agGain - target);
     buffer.applyGainRamp (0, n, g0, agGain);
+}
+
+bool ClarityAudioProcessor::levelControlMoved() noexcept
+{
+    const bool known = levelSeen.size() == levelControls.size();   // false in the first block: nothing has moved yet
+    if (! known) levelSeen.resize (levelControls.size());
+    bool moved = false;
+    for (size_t i = 0; i < levelControls.size(); ++i)
+    {
+        const float v = levelControls[i]->load (std::memory_order_relaxed);
+        moved = moved || v != levelSeen[i];
+        levelSeen[i] = v;
+    }
+    return known && moved;
+}
+
+// WET: original (in time, after Volume In) and processed sound of the whole plugin. 100 % leaves the block untouched.
+void ClarityAudioProcessor::applyWet (juce::AudioBuffer<float>& buffer, int nch, int n) noexcept
+{
+    const float target = apvts.getRawParameterValue (ParamID::wet)->load();
+    wetGlide.step (target);
+    if (target == 1.0f && wetGlide.isAt (target)) return;
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = wetGlide.step (target);
+        for (int c = 0; c < nch; ++c)
+        {
+            float& s = buffer.getWritePointer (c)[i];
+            const float dry = dryWetBuf.getSample (c, i);
+            s = dry + w * (s - dry);
+        }
+    }
+}
+
+void ClarityAudioProcessor::updateRoute (Route wanted, bool heard) noexcept
+{
+    if (! routeKnown || ! heard)               // the start, or nothing of it is heard: no fade needed
+    {
+        if (routeKnown && wanted.resolution != route.resolution) cleanWasOn = false;
+        route = wanted; routeKnown = true; routeWait = 0; routeGlide.jumpTo (0.0f);
+        return;
+    }
+    if (wanted.all() == route.all()) return;
+    if (routeWait == 0) routeSilent = false;
+    routeSilent = routeSilent || wanted.delta != route.delta;
+    routeWait = getLatencySamples() + fadeLen; // from the last change on; counted while the fade is complete
+    if (! routeGlide.isAt (1.0f)) return;
+    if (wanted.resolution != route.resolution) cleanWasOn = false;   // the other engines hold old sound: start empty
+    route = wanted;
+}
+
+void ClarityAudioProcessor::applyRouteFade (juce::AudioBuffer<float>& buffer, int nch, int n) noexcept
+{
+    const float target = routeWait > 0 ? 1.0f : 0.0f;
+    if (target == 0.0f && routeGlide.isAt (0.0f)) return;
+    if (routeGlide.isAt (1.0f)) routeWait = std::max (0LL, routeWait - n);
+    for (int i = 0; i < n; ++i)
+    {
+        const float w = routeGlide.step (target);
+        for (int c = 0; c < nch; ++c)
+        {
+            float& s = buffer.getWritePointer (c)[i];
+            s += w * ((routeSilent ? 0.0f : dryWetBuf.getSample (c, i)) - s);
+        }
+    }
 }
 
 clarity::StereoParams ClarityAudioProcessor::currentStereo() const

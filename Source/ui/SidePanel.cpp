@@ -6,17 +6,17 @@ using namespace ui;
 namespace
 {
 constexpr int margin = 14, labelWidth = 84;
-constexpr int listenY = 10, cleanY = 76, volumeY = 602;  // top of each section
+constexpr int listenY = 10, cleanY = 76, volumeY = 580;  // top of each section
 
 struct Entry { const char* id; const char* name; const char* tip; };
 
-const Entry basicEntries[4] {
-    { ParamID::mix, "Mix", "Parallel cleaning: blends the original back in, in time with the cleaned sound. Lower it when drums lose weight." },
+const Entry basicEntries[3] {
     { ParamID::detail, "Detail", "Sensitivity to fast fluctuations: higher also cleans short, small artifacts." },
     { ParamID::attack, "Attack", "How fast the cleaning reacts." },
     { ParamID::release, "Release", "How fast the cleaning lets go again." } };
 
-const Entry advancedEntries[11] {
+const Entry advancedEntries[12] {
+    { ParamID::mix, "Clean Mix", "Parallel cleaning: blends the uncleaned sound back in, only for CLEAN. For the whole plugin use Wet." },
     { ParamID::harmonic, "HPSS Harmonic", "How strictly steady tones are protected." },
     { ParamID::percussive, "HPSS Percussive", "How strictly hits are protected." },
     { ParamID::knee, "Mask Knee", "How softly the reduction sets in. Higher keeps more of the music." },
@@ -71,6 +71,10 @@ SidePanel::SidePanel (ClarityAudioProcessor& p) : proc (p), declick (p)
             "so you drive the plugin harder without getting louder.");
     row (input, { ParamID::input, "In", "Level going into the plugin." });
     row (output, { ParamID::output, "Out", "Level leaving the plugin." });
+    row (wet, { ParamID::wet, "Wet", "How much of the processed sound you hear. 0 % = the original, 100 % = only the processed sound, between = parallel processing. "
+                "The original has the level of In and is in time. BAND FILTER \"Linear Phase\" (QUALITY) mixes cleanest." });
+    row (ceiling, { ParamID::clipCeil, "", "Highest level that leaves the plugin." });
+    attach (*this, apvts, ceilingOn, ParamID::clipOn, "switch", "Peak protection at the very end: no peak leaves the plugin above this level (true peak).");
     linkVolumes (input, ParamID::input, ParamID::output);
     linkVolumes (output, ParamID::output, ParamID::input);
 
@@ -114,6 +118,7 @@ void SidePanel::timerCallback()
     for (auto& c : basic) c.setActive (cleanOn);
     for (auto& c : advanced) c.setActive (cleanOn);
     setActive (delta, cleanOn);
+    ceiling.setActive (isOn (proc.apvts, ParamID::clipOn));
 
     int changed = 0;
     for (auto& e : advancedEntries) if (! isDefault (proc.apvts, e.id)) ++changed;
@@ -156,6 +161,9 @@ void SidePanel::resized()
     autoGain.setBounds (buttons.withTrimmedRight (6));
     input.placeRow (volume.removeFromTop (23), labelWidth);
     output.placeRow (volume.removeFromTop (23), labelWidth);
+    wet.placeRow (volume.removeFromTop (23), labelWidth);
+    auto last = volume.removeFromTop (24);
+    ceilingOn.setBounds (last.removeFromLeft (labelWidth)); ceiling.slider.setBounds (last);
     layoutClean();
 }
 

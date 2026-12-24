@@ -25,6 +25,7 @@
 // Ideas inspired by Deshimmer (MIT, TheApeMachine); implementation is original.
 
 #include "RealFft.h"
+#include "Glide.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <atomic>
@@ -95,6 +96,7 @@ private:
     struct EarModel;
     void buildWindows();
     void processFrame (const EngineParams& p);
+    Glide mixGlide;
     void computeGains (const EngineParams& p);
     float hitProtection (float amount);          // 0 = clean as set .. 1 = leave this frame alone
     void computeAudibility (float mH2, float mP2, const EarModel& e);   // fills `audible` (0 = masked .. 1 = clearly audible) per bin

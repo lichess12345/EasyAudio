@@ -19,6 +19,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     auto add = [&] (const String& id, const String& name, NormalisableRange<float> r, float def,
                     std::function<String (float, int)> fmt, const String& label = {})
     {
+        r.interval = 0.0f;   // every control moves freely; only the text is rounded
         p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
                      AudioParameterFloatAttributes().withStringFromValueFunction (fmt).withLabel (label)));
     };
@@ -39,6 +40,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     add (ParamID::mix,        "Mix",        { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
     add (ParamID::output,     "Output",     { -24.0f, 24.0f, 0.1f }, 0.0f, db);
     add (ParamID::input,      "Input",      { -24.0f, 24.0f, 0.1f }, 0.0f, db);
+    add (ParamID::wet,        "Wet",        { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::ioLink, 1 }, "Volume Link", true));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::autoGain, 1 }, "Auto Gain (Out = In)", true));
 
@@ -125,7 +127,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         const String bn = sName[b];
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "On"), 1 }, bn + " On", false));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "Curve"), 1 }, bn + " Curve",
-                     StringArray { "Linear", "Soft Clip", "Hard Clip", "Tanh", "Sine Fold", "Tri Fold" }, 1));
+                     StringArray { "Linear", "Soft Clip", "Hard Clip", "Tanh", "Sine Fold", "Tri Fold", "Tape" }, 1));
         add (ParamID::sp (b, "Drive"), bn + " Drive", { 0.0f, 24.0f, 0.1f }, 0.0f, db);
         add (ParamID::sp (b, "Ceil"),  bn + " Ceiling", { -24.0f, 0.0f, 0.1f }, 0.0f, db);
         add (ParamID::sp (b, "AsymAmt"), bn + " Even Amount", { 0.0f, 1.0f, 0.01f }, 0.3f, pct);
@@ -134,11 +136,8 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "Mix"), bn + " Mix", { 0.0f, 1.0f, 0.01f }, 1.0f, pct);
         add (ParamID::sp (b, "Out"), bn + " Output", { -12.0f, 12.0f, 0.1f }, 0.0f, db);
     }
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::clipOn, 1 }, "Clipper On", false));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::clipMode, 1 }, "Clipper Mode", StringArray { "Soft", "Hard" }, 0));
-    add (ParamID::clipCeil, "Clipper Ceiling", { -12.0f, 0.0f, 0.1f }, -0.3f, db);
-    add (ParamID::clipLook, "Clipper Lookahead", { 0.0f, 5.0f, 0.05f }, 0.0f,
-         [] (float v, int) { return v < 0.025f ? String ("Off") : String (v, 2) + " ms"; });
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::clipOn, 1 }, "Ceiling On", false));
+    add (ParamID::clipCeil, "Ceiling", { -12.0f, 0.0f, 0.1f }, -0.3f, db);
 
     for (int i = 0; i < 4; ++i)
     {
@@ -233,6 +232,14 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         add (ParamID::sp (b, "TrFocus"), bn + " Punch Focus", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
         add (ParamID::sp (b, "TrLen"),   bn + " Punch Length", { 3.0f, 100.0f, 0.1f, 0.4f }, 15.0f, ms);
         add (ParamID::sp (b, "TrSoft"),  bn + " Punch Soft", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
+    }
+    // appended (Lite 1.1): UP FLOOR follows THRESH at a distance. States without it keep their fixed UP FLOOR (upgradeState).
+    for (int b = 0; b < 3; ++b)
+    {
+        const String bn = sName[b];
+        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynFloorLink"), 1 }, bn + " Upward Floor Follows Threshold", true));
+        add (ParamID::sp (b, "DynFloorGap"), bn + " Upward Floor Distance", { 0.0f, 40.0f, 0.1f }, 12.0f,
+             [] (float v, int) { return "T -" + String (v, 0) + " dB"; });
     }
     return { p.begin(), p.end() };
 }

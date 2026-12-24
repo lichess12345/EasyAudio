@@ -75,6 +75,9 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
         attachRow (C.upRatio, ParamID::sp (b, "DynUpRatio"), "UP RATIO", "Ratio of the upward part (quiet parts lifted), set separately from the downward RATIO.");
         attachRow (C.floor, ParamID::sp (b, "DynFloor"), "UP FLOOR", "Below this level quiet parts are no longer lifted "
                 "(the lift fades out over 12 dB). Keeps silence, noise and reverb tails down. Lower = lifts quieter parts too.");
+        attachRow (C.floorGap, ParamID::sp (b, "DynFloorGap"), "UP FLOOR", "How far below THRESH the lift ends (T = threshold). "
+                "Small = only parts just below the threshold are lifted, reverb tails and noise stay down.");
+        attach (*this, apvts, C.floorLink, ParamID::sp (b, "DynFloorLink"), "block", "On: UP FLOOR follows THRESH at the chosen distance. Off: UP FLOOR is a fixed level.");
         C.expert.setClickingTogglesState (true);
         C.expert.setComponentID ("expert" + juce::String (b));
         C.expert.getProperties().set ("look", "fold");
@@ -91,7 +94,8 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
 
         attach (*this, apvts, C.satOn, ParamID::sp (b, "On"), "switch", "Band saturation / clipper on/off. Its settings are kept while it is off.");
         styleBox (C.curve); addAndMakeVisible (C.curve);
-        C.curve.setTooltip ("Curve of the saturation. Soft Clip / Hard Clip = this band's clipper (ceiling under \"...\").");
+        C.curve.setTooltip ("Curve of the saturation. Soft Clip / Hard Clip = this band's clipper (ceiling under \"...\"). "
+                              "Tape = magnetic tape: the sound also depends on what came just before. Rounds the peaks softly.");
         C.curve.onChange = [this, &apvts, b] { setValue (apvts, ParamID::sp (b, "Curve"), (float) cols[(size_t) b].curve.getSelectedId() - 1.0f); };
         C.details.setComponentID ("block");
         C.details.setName ("details" + juce::String (b));
@@ -106,15 +110,6 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
         attachRow (C.drive, ParamID::sp (b, "Drive"), "DRIVE", "Saturation drive.");
         attachRow (C.out, ParamID::sp (b, "Out"), "OUTPUT", "Band output level.");
     }
-    attach (*this, apvts, clipOn, ParamID::clipOn, "switch", "Output clipper on the sum of all bands: catches the peaks the three bands create together, "
-            "so the output never exceeds the ceiling.");
-    attach (*this, apvts, clipMode, ParamID::clipMode, "How the output clipper limits.");
-    attachRow (clipCeil, ParamID::clipCeil, "CEILING", "Highest level that leaves the SHAPER.");
-    attachRow (clipLook, ParamID::clipLook, "LOOKAHEAD", "0 = pure clipper. 0.5-1.5 ms transparent (master / drums), 2-5 ms smoother. Latency stays constant.");
-    suggestBtn.setComponentID ("block");
-    suggestBtn.setTooltip ("Use the look-ahead measured from the rise time of the peaks that hit the ceiling.");
-    suggestBtn.onClick = [this] { setValue (proc.apvts, ParamID::clipLook, std::round (proc.suggestedLookMs() * 20.0f) / 20.0f); };
-    addAndMakeVisible (suggestBtn);
     addChildComponent (popup);
 }
 
@@ -142,7 +137,6 @@ void ShaperPanel::timerCallback()
                                 : juce::String (aA && aR ? "AUTO " : "AUTO + MANUAL ") + (known && aA && aR ? msText (a) + " / " + msText (r) : juce::String());
         if (C.expert.getProperties()["info"].toString() != info) { C.expert.getProperties().set ("info", info); C.expert.repaint(); }
     }
-    suggestBtn.setButtonText ("USE " + juce::String (proc.suggestedLookMs(), 2) + " ms");
     if (popup.isVisible()) popup.repaint (popup.curveArea);
     refreshStates();
 }
@@ -158,6 +152,7 @@ ShaperPanel::BandState ShaperPanel::readState (int band) const
     s.dynOn = on ("DynOn");            s.satOn = on ("On");
     s.autoAttack = on ("DynAutoAtt");  s.autoRelease = on ("DynAutoRel");
     s.expertOpen = cols[(size_t) band].expert.getToggleState();
+    s.floorLinked = on ("DynFloorLink");
     s.punchChanged = changed ({ "TrFocus", "TrLen", "TrSoft" });
     s.satChanged = changed ({ "Ceil", "Mix", "H2", "H3", "AsymAmt" });
     s.direction = index ("DynDir");    s.speed = index ("DynSpeed");
@@ -167,12 +162,12 @@ ShaperPanel::BandState ShaperPanel::readState (int band) const
 
 void ShaperPanel::refreshStates()
 {
-    const bool on = isOn (proc.apvts, ParamID::satOn), clip = isOn (proc.apvts, ParamID::clipOn);
+    const bool on = isOn (proc.apvts, ParamID::satOn);
     const auto splitHz = proc.currentShaper().xoverHz;
     const std::array<int, 2> split { juce::roundToInt (splitHz[0]), juce::roundToInt (splitHz[1]) };
     const std::array<BandState, 3> now { readState (0), readState (1), readState (2) };
-    if (cols[0].curve.getNumItems() > 0 && on == sectionOn && clip == clipShown && split == shownSplit && now == state) return;
-    sectionOn = on; clipShown = clip; shownSplit = split; state = now;
+    if (cols[0].curve.getNumItems() > 0 && on == sectionOn && split == shownSplit && now == state) return;
+    sectionOn = on; shownSplit = split; state = now;
 
     const juce::String low (split[0]), high (split[1]);
     const juce::String ranges[3] = { "< " + low + " Hz", low + " - " + high + " Hz", "> " + high + " Hz" };
@@ -220,28 +215,12 @@ void ShaperPanel::paint (juce::Graphics& g)
         g.setFont (plainFont (10.0f));
         g.drawText ((C.shownDyn > 0.05f ? "+" : "") + juce::String (C.shownDyn, 1) + " dB", txt, juce::Justification::centredRight);
     }
-    g.setColour (panelLine); g.drawHorizontalLine (clipLine, 12.0f, (float) getWidth() - 12.0f);
 }
 
 void ShaperPanel::resized()
 {
     popup.setBounds (getLocalBounds());
     auto r = getLocalBounds().reduced (12, 8);
-    {   // output clipper: one line along the bottom, details only while it is on
-        auto c = r.removeFromBottom (28);
-        clipLine = c.getY() - 3;
-        r.removeFromBottom (6);
-        const bool on = clipOn.getToggleState();
-        clipOn.setBounds (c.removeFromLeft (100).withSizeKeepingCentre (100, 26));
-        for (juce::Component* k : { (juce::Component*) &clipMode, (juce::Component*) &clipCeil.slider, (juce::Component*) &clipCeil.label,
-                                    (juce::Component*) &clipLook.slider, (juce::Component*) &clipLook.label, (juce::Component*) &suggestBtn }) k->setVisible (on);
-        clipMode.setBounds (c.removeFromLeft (76).reduced (0, 1)); c.removeFromLeft (10);
-        suggestBtn.setBounds (c.removeFromRight (82).reduced (0, 1)); c.removeFromRight (8);
-        auto a = c.removeFromLeft (c.getWidth() * 47 / 100);
-        clipCeil.label.setBounds (a.removeFromLeft (58)); clipCeil.slider.setBounds (a);
-        c.removeFromLeft (6);
-        clipLook.label.setBounds (c.removeFromLeft (76)); clipLook.slider.setBounds (c);
-    }
     constexpr int gap = 12, titleH = 28, sep = 7;
     const int cw = (r.getWidth() - 2 * gap) / 3;
 
@@ -296,7 +275,9 @@ void ShaperPanel::resized()
         const bool dyn = C.dynOn.getToggleState(), up = C.dir[1].getToggleState(), dual = C.dir[2].getToggleState();
         const bool ex = dyn && C.expert.getToggleState(), aA = C.autoAtt.getToggleState(), aR = C.autoRel.getToggleState();
         for (auto* k : { &C.thr, &C.ratio, &C.dynRange }) show (*k, dyn);
-        show (C.upRatio, dyn && dual); show (C.floor, dyn && (up || dual));
+        show (C.upRatio, dyn && dual); 
+        const bool lift = dyn && (up || dual), linked = C.floorLink.getToggleState();
+        show (C.floor, lift && ! linked); show (C.floorGap, lift && linked); C.floorLink.setVisible (lift);
         C.expert.setVisible (dyn);
         for (auto& t : C.dir) t.setVisible (dyn);
         for (auto& t : C.speed) t.setVisible (dyn);
@@ -313,7 +294,14 @@ void ShaperPanel::resized()
             place (C.thr); place (C.ratio);
             if (dual) place (C.upRatio);
             place (C.dynRange);
-            if (up || dual) place (C.floor);
+            if (lift)
+            {   // UP FLOOR [LINK]: a fixed level or a distance to THRESH
+                auto& k = linked ? C.floorGap : C.floor;
+                place (k);
+                auto row = k.slider.getBounds();
+                button (C.floorLink, row.removeFromLeft (38)); row.removeFromLeft (3);
+                k.slider.setBounds (row);
+            }
             button (C.expert, c.removeFromTop (rowH));
             if (ex)
             {
@@ -406,9 +394,24 @@ void ShaperPanel::Popup::paint (juce::Graphics& g)
     juce::Path pth;
     for (int i = 0; i <= 120; ++i)
     {
+        if (sb.curve == clarity::Curve::Tape) break;
         const float x = -1.0f + (float) i / 60.0f, y = std::clamp (clarity::ShaperStage::transfer (x, sb), -1.3f, 1.3f);
         const juce::Point<float> pt (r.getX() + (x + 1.0f) * 0.5f * r.getWidth(), r.getCentreY() - y / 1.3f * r.getHeight() * 0.5f);
         if (i == 0) pth.startNewSubPath (pt); else pth.lineTo (pt);
+    }
+    if (sb.curve == clarity::Curve::Tape)   // a loop instead of a line: one full swing through the tape
+    {
+        const float drive = juce::Decibels::decibelsToGain (sb.driveDb), top = juce::Decibels::decibelsToGain (sb.ceilDb), out = juce::Decibels::decibelsToGain (sb.outDb);
+        clarity::TapeHysteresis tape;
+        tape.start (0.0);
+        for (int i = 0; i <= 480; ++i)
+        {
+            const float x = std::sin (juce::MathConstants<float>::twoPi * (float) i / 240.0f);
+            const float shaped = top * (float) tape.process (x * drive / top), y = std::clamp ((x + sb.mix * (shaped - x)) * out, -1.3f, 1.3f);
+            if (i < 240) continue;              // the first swing only magnetises the tape
+            const juce::Point<float> pt (r.getX() + (x + 1.0f) * 0.5f * r.getWidth(), r.getCentreY() - y / 1.3f * r.getHeight() * 0.5f);
+            if (i == 240) pth.startNewSubPath (pt); else pth.lineTo (pt);
+        }
     }
     g.setColour (col); g.strokePath (pth, juce::PathStrokeType (1.8f));
 }

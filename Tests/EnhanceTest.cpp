@@ -172,8 +172,6 @@ int main() {
         const double d = tone(o,f,sr)-tone(r,f,sr);
         std::printf("soft clip band, linear region, %dx: %5.0f Hz %+.2f dB vs. band off %s\n", 1<<lane, f, d, std::abs(d)<0.05?"OK":"FAIL");
         fails += std::abs(d)<0.05?0:1; }
-    { ShaperParams sp; sp.clipOn=true; sp.clipMode=1; sp.clipDb=-6; sp.lookMs=1.5f; auto o=runS(200,0.9,sp,2).first; double pk=0; for (size_t i=o.size()/2;i<o.size();++i) pk=std::max(pk,(double)std::abs(o[i]));
-      std::printf("look-ahead clip-limiter 1.5 ms: peak %.2f dBFS (ceiling -6) %s\n", 20*std::log10(pk), 20*std::log10(pk)<-5.9?"OK":"FAIL"); fails += 20*std::log10(pk)<-5.9?0:1; }
     // CharacterChain: every lane same latency, neutral pass-through
     for (int lane = 0; lane < 4; ++lane) {
         CharacterChain ch; ch.prepare (sr, 512, 2); juce::AudioBuffer<float> buf (2, 512); const int lat = ch.getLatencySamples();

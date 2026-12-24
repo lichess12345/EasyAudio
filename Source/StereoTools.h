@@ -13,6 +13,7 @@
 #include "AmbienceSide.h"
 #include "Crossover.h"
 #include "DelayLine.h"
+#include "Glide.h"
 #include <array>
 #include <vector>
 
@@ -66,8 +67,9 @@ private:
     std::vector<float> M, S, dL, dR;
     DelayLine delay;
     AmbienceSide ambience;
-    float stAmb = 0;
-    float stLo = 1, stHi = 1, stM = 1, stS = 1, stBl = 1, stBr = 1;
+    // gains on their way to the setting; the bass audition fades as well
+    Glide lowGlide, highGlide, ambGlide, midGlide, sideGlide, leftGlide, rightGlide, listenGlide;
+    void prepareGlides() noexcept;
 };
 
 } // namespace clarity

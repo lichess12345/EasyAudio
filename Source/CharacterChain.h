@@ -1,7 +1,7 @@
 #pragma once
 // Character chain (constant latency for every setting):
 //   Resynthesis (oversampled lane; the harmonic EQ needs no oversampling and runs at the base rate) -> Motion (base rate, band filters) -> Shaper (bands
-//   oversampled, ADAA, look-ahead clipper)
+//   oversampled, ADAA)
 // Oversampling lanes 1x/2x/4x/8x are all padded to the slowest one, so live <-> render
 // switching never changes the plugin latency.
 
@@ -21,7 +21,7 @@ class CharacterChain
 public:
     static constexpr int numLanes = 4;   // 1x 2x 4x 8x
 
-    // live: no oversampling lanes, IIR band filters, no output look-ahead (a few samples of latency)
+    // live: no oversampling lanes, IIR band filters (a few samples of latency)
     void prepare (double sampleRate, int maxBlock, int numChannels, bool live = false);
     bool isLive() const noexcept { return liveMode; }
     int  getLatencySamples() const noexcept { return enhMax + motion.getLatency() + shaper.getLatency(); }
@@ -31,7 +31,6 @@ public:
                   const ShaperParams& sp, bool active);
 
     float getDrift (int band, int ch) const noexcept { return motion.getDrift (band, ch); }
-    float getSuggestedLookMs() const noexcept { return shaper.getSuggestedLookMs(); }
     float takeShaperDynDb (int band) noexcept { return shaper.takeDynDb (band); }
     float shaperDynAttackMs (int band) const noexcept { return shaper.getDynAttackMs (band); }
     float shaperDynReleaseMs (int band) const noexcept { return shaper.getDynReleaseMs (band); }

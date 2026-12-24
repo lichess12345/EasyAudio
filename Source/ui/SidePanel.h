@@ -24,12 +24,12 @@ private:
 
     // CLEAN
     ui::Control strength;
-    std::array<ui::Control, 4> basic;
-    std::array<ui::Control, 11> advanced;                // folded away behind the ADVANCED line
+    std::array<ui::Control, 3> basic;
+    std::array<ui::Control, 12> advanced;                // folded away behind the ADVANCED line
     juce::TextButton advancedFold { "ADVANCED" };
     DeClickPanel declick;
 
     // VOLUME
-    ui::ParamButton autoGain { "AUTO GAIN" }, link { "LINK" };
-    ui::Control input, output;
+    ui::ParamButton autoGain { "AUTO GAIN" }, link { "LINK" }, ceilingOn { "CEILING" };
+    ui::Control input, output, wet, ceiling;
 };

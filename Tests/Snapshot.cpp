@@ -17,7 +17,7 @@ static int procTest()
     auto errVsDelayed = [&] (const std::vector<float>& o, int lat, double f) { double e = 0; for (size_t i = (size_t) lat + 20000; i < o.size(); ++i) e = std::max (e, std::abs (o[i] - 0.25 * std::sin (2 * M_PI * f * (double) (i - (size_t) lat) / sr))); return e; };
     auto level = [&] (const std::vector<float>& o, double f) { double c = 0, s2 = 0; size_t n0 = o.size() / 2; for (size_t i = n0; i < o.size(); ++i) { c += o[i] * std::cos (2 * M_PI * f * i / sr); s2 += o[i] * std::sin (2 * M_PI * f * i / sr); } return 20 * std::log10 (std::sqrt (c * c + s2 * s2) / (o.size() - n0) * 2); };
     std::vector<float> o; int lat = 0;
-    {   // 1.5.9: OUT CLIP ceiling is a TRUE-PEAK ceiling at the very end, without the aliasing of a hard clamp
+    {   // 1.5.9: CEILING is a TRUE-PEAK ceiling at the very end, without the aliasing of a hard clamp
         auto truePeakDb = [&] (const std::vector<float>& v) {   // independent check: 16x windowed-sinc interpolation
             const int U = 16, H = 32; double m = 0;
             for (size_t i = v.size() / 2; i + H < v.size(); ++i)
@@ -33,47 +33,27 @@ static int procTest()
             c *= 2.0 / N; s2 *= 2.0 / N; double e = 0, ef = 0;
             for (size_t i = n0; i < v.size(); ++i) { const double fit = c * std::cos (2 * M_PI * f * i / sr) + s2 * std::sin (2 * M_PI * f * i / sr); e += (v[i] - fit) * (v[i] - fit); ef += fit * fit; }
             return 10 * std::log10 (e / ef + 1e-20); };
-        auto setup = [&] (int mode, float outDb) { return [=, &setP] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1);
-            setP (p, ParamID::clipMode, (float) mode); setP (p, ParamID::clipCeil, -6); setP (p, ParamID::input, 12); setP (p, ParamID::autoGain, 1); setP (p, ParamID::output, outDb); }; };
+        auto setup = [&] (int shaperOn, float outDb) { return [=, &setP] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, (float) shaperOn); setP (p, ParamID::clipOn, 1);
+            setP (p, ParamID::clipCeil, -6); setP (p, ParamID::input, 12); setP (p, ParamID::autoGain, 1); setP (p, ParamID::output, outDb); }; };
         double worst = -100;
-        for (int mode : { 0, 1 })
+        for (int shaperOn : { 0, 1 })
             for (float outDb : { 0.0f, 6.0f })
                 for (double f : { 997.0, 7919.0 })
-                { run (setup (mode, outDb), f, o, lat); worst = std::max (worst, truePeakDb (o)); }
-        std::printf ("out clip is a true-peak ceiling (auto gain on, Volume Out 0/+6, soft/hard, 1k/7.9k): max true peak %.2f dBTP vs ceiling -6 %s\n", worst, worst <= -5.9 ? "OK" : "FAIL");
+                { run (setup (shaperOn, outDb), f, o, lat); worst = std::max (worst, truePeakDb (o)); }
+        std::printf ("CEILING is a true-peak ceiling (auto gain on, Volume Out 0/+6, SHAPER off/on, 1k/7.9k): max true peak %.2f dBTP vs ceiling -6 %s\n", worst, worst <= -5.9 ? "OK" : "FAIL");
         fails += worst <= -5.9 ? 0 : 1;
         // aliasing: 5 kHz pushed 6 dB over the ceiling by Volume Out; guard vs the 1.5.8 hard clamp
-        run ([&] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1); setP (p, ParamID::clipMode, 1);
+        run ([&] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1);
                              setP (p, ParamID::clipCeil, -6); setP (p, ParamID::autoGain, 0); setP (p, ParamID::output, 6); setP (p, ParamID::input, 12); }, 5003.0, o, lat);
         const double rGuard = residualDb (o, 5003.0), tpGuard = truePeakDb (o);
         clarity::TruePeakGuard::testHardClamp = true;
-        run ([&] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1); setP (p, ParamID::clipMode, 1);
+        run ([&] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1);
                              setP (p, ParamID::clipCeil, -6); setP (p, ParamID::autoGain, 0); setP (p, ParamID::output, 6); setP (p, ParamID::input, 12); }, 5003.0, o, lat);
         clarity::TruePeakGuard::testHardClamp = false;
         const double rClamp = residualDb (o, 5003.0), tpClamp = truePeakDb (o);
         std::printf ("5 kHz, 6 dB over the ceiling: distortion+aliasing %.1f dB (hard clamp 1.5.8: %.1f dB), true peak %.2f dBTP (clamp: %.2f) %s\n",
                      rGuard, rClamp, tpGuard, tpClamp, (rGuard < rClamp - 20.0 && tpGuard <= -5.9) ? "OK" : "FAIL");
         fails += (rGuard < rClamp - 20.0 && tpGuard <= -5.9) ? 0 : 1;
-    }
-    if (std::getenv ("CLARITY_CLIPSTUDY"))   // where should OUT CLIP sit? peak at the output vs. its ceiling (-6 dBFS, input +12 dB = 0 dBFS peaks)
-    {
-        auto peakDb = [&] (const std::vector<float>& v) { float m = 0; for (size_t i = v.size() / 2; i < v.size(); ++i) m = std::max (m, std::abs (v[i])); return 20 * std::log10 (m + 1e-12f); };
-        struct Case { const char* name; std::function<void (ClarityAudioProcessor&)> f; };
-        const Case cases[] = {
-            { "clip only, auto gain off", [&] (auto& p) { setP (p, ParamID::autoGain, 0); } },
-            { "clip, auto gain off, CLEAN+RESYNTH+MOTION off", [&] (auto& p) { setP (p, ParamID::autoGain, 0); setP (p, ParamID::cleanOn, 0); setP (p, ParamID::enhanceOn, 0); setP (p, ParamID::motionOn, 0); } },
-            { "clip + auto gain on (default)", [&] (auto& p) { setP (p, ParamID::autoGain, 1); } },
-            { "clip + Volume Out +3 dB", [&] (auto& p) { setP (p, ParamID::autoGain, 0); setP (p, ParamID::output, 3); } },
-            { "clip + band drive 12 dB, auto gain on", [&] (auto& p) { setP (p, ParamID::autoGain, 1); setP (p, ParamID::sp (1, "On").toRawUTF8(), 1); setP (p, ParamID::sp (1, "Drive").toRawUTF8(), 12); } },
-        };
-        for (auto& c : cases)
-            for (double f : { 60.0, 100.0, 140.0, 200.0, 400.0, 1000.0 })
-            {
-                run ([&] (auto& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::satOn, 1); setP (p, ParamID::clipOn, 1);
-                                     setP (p, ParamID::clipMode, 1); setP (p, ParamID::clipCeil, -6); setP (p, ParamID::input, 12); c.f (p); }, f, o, lat);
-                std::printf ("CLIPSTUDY %-40s %6.0f Hz: output peak %+6.2f dBFS (ceiling -6.00)\n", c.name, f, peakDb (o));
-            }
-        return 0;
     }
     run ([&] (auto& p) { setP (p, ParamID::bypass, 1); }, 1000, o, lat);
     double e = errVsDelayed (o, lat, 1000); std::printf ("bypass: latency %d samples (%.1f ms), max err %.2e %s\n", lat, lat / sr * 1000, e, e < 1e-6 ? "OK" : "FAIL"); fails += e < 1e-6 ? 0 : 1;
@@ -147,7 +127,7 @@ static int procTest()
         for (size_t i = sw2 - 4; i < sw2 + 4; ++i) jumpM = std::max (jumpM, std::abs (L[i] - L[i - 1]) / (0.5 * stepSine));
         runSeq (neutral, { { 6 * blk, ParamID::bypass, 1 } }, 7 * blk, L, R, la, true);
         double jumpP = 0; for (size_t i = sw - 4; i < sw + 4; ++i) jumpP = std::max (jumpP, std::abs (L[i] - L[i - 1]) / (0.5 * stepSine));
-        const bool okC = sMatch < 1.05 && std::abs (20 * std::log10 (lvlOn / 0.25) - 6.0) < 0.3 && jumpM < 1.1 && jumpP > 2.0;
+        const bool okC = sMatch < 1.05 && std::abs (20 * std::log10 (lvlOn / 0.25) - 6.0) < 0.3 && jumpM < 1.1 && jumpP < 1.1;
         std::printf ("A/B match (c) MATCH toggled while bypassed: max step %.3f x sine slope (matched level %+.2f dB); Bypass toggled: "
                      "max step %.3f x with MATCH, %.2f x plain %s\n", sMatch, 20 * std::log10 (lvlOn / 0.25), jumpM, jumpP, okC ? "OK" : "FAIL");
         fails += okC ? 0 : 1;
@@ -495,9 +475,70 @@ static int windowTest()
     return fails;
 }
 
+// Every slider and switch is moved once while a low sound plays. Whatever appears above 9 kHz is a click; a level that
+// stays wrong for long is auto gain lagging behind. "part of parts" splits the list over several processes.
+static int sliderTest (int part, int parts, const juce::StringArray& extra)
+{
+    const double sr = 48000; const int bs = 480, warm = 200, tail = 90;
+    const juce::StringArray base { "s1On=1","s2On=1","s3On=1","s1Drive=6","s2Drive=6","s3Drive=6","s1DynOn=1","s2DynOn=1","s3DynOn=1","s1DynDir=2","s2DynDir=2","s3DynDir=2",
+                                   "lowHarm=0.3","midHarm=0.3","highHarm=0.3","sub=0.2","air=0.2","airBandGain=3","b1Motion=0.3","b2Motion=0.3","b3Motion=0.3","b4Motion=0.3",
+                                   "declickOn=1","widthAbove=1.3","monoBelow=0.5","wet=0.8" };
+    const juce::StringArray notHeard { ParamID::liveMode, ParamID::osRender };   // LIVE restarts the plugin; osRender is for offline rendering
+    ClarityAudioProcessor list;
+    int fails = 0, index = 0;
+    for (auto* prm : list.getParameters())
+    {
+        auto* rp = dynamic_cast<juce::RangedAudioParameter*> (prm);
+        if (rp == nullptr || notHeard.contains (rp->getParameterID()) || index++ % parts != part) continue;
+        const auto id = rp->getParameterID();
+        const bool slider = dynamic_cast<juce::AudioParameterFloat*> (prm) != nullptr;
+        ClarityAudioProcessor p; p.setPlayConfigDetails (2, 2, sr, bs); applySettings (p, base); applySettings (p, extra); p.prepareToPlay (sr, bs);
+        juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; std::vector<float> out;
+        for (int b = 0; b < warm + tail; ++b)
+        {
+            if (b == warm)
+            {
+                auto* q = p.apvts.getParameter (id);
+                const float v = q->getValue(), step = slider ? 0.25f : 1.0f / (float) std::max (1, q->getNumSteps() - 1);
+                q->setValueNotifyingHost (v + step <= 1.001f ? v + step : v - step);
+            }
+            for (int i = 0; i < bs; ++i)
+            {
+                const double t = (double) (b * bs + i) / sr;
+                const float m = 0.2f * (float) std::sin (2 * M_PI * 100 * t) + 0.08f * (float) std::sin (2 * M_PI * 500 * t) + 0.04f * (float) std::sin (2 * M_PI * 2000 * t);
+                const float d = 0.06f * (float) std::sin (2 * M_PI * 300 * t);
+                buf.setSample (0, i, m + d); buf.setSample (1, i, m - d);
+            }
+            p.processBlock (buf, midi);
+            out.insert (out.end(), buf.getReadPointer (0), buf.getReadPointer (0) + bs);
+        }
+        // energy above 9 kHz in windows of 2 ms, relative to the signal
+        std::vector<float> high (out);
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            juce::dsp::IIR::Filter<float> f (juce::dsp::IIR::Coefficients<float>::makeHighPass (sr, 9000.0f));
+            for (auto& x : high) x = f.processSample (x);
+        }
+        auto db = [] (const std::vector<float>& v, size_t from, size_t n) { double e = 0; for (size_t i = from; i < from + n; ++i) e += (double) v[i] * v[i]; return 10 * std::log10 (e / (double) n + 1e-20); };
+        auto worst = [&] (int fromBlock, int toBlock) { double m = -200; for (size_t i = (size_t) (fromBlock * bs); i + 96 < (size_t) (toBlock * bs); i += 48) m = std::max (m, db (high, i, 96)); return m; };
+        const double level = db (out, (size_t) ((warm - 50) * bs), (size_t) (50 * bs));
+        const double steady = std::max (worst (warm - 40, warm), worst (warm + tail - 30, warm + tail)), click = worst (warm - 1, warm + tail - 30) - level;
+        const double excess = click - (steady - level);
+        const bool ok = excess < 6.0 || click < -80.0;
+        fails += ok ? 0 : 1;
+        std::printf ("SLIDER %-14s %+6.1f dB over steady (%6.1f dB re signal) %s\n", id.toRawUTF8(), excess, click, ok ? "OK" : "FAIL");
+    }
+    return fails;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "--slidertest")   // [part parts] [id=value ...]
+    {
+        juce::StringArray extra; for (int i = 4; i < argc; ++i) extra.add (argv[i]);
+        return sliderTest (argc > 3 ? std::atoi (argv[2]) : 0, argc > 3 ? std::max (1, std::atoi (argv[3])) : 1, extra);
+    }
     if (argc > 1 && juce::String (argv[1]) == "--proctest") return procTest();
     if (argc > 1 && juce::String (argv[1]) == "--params")   // TSV for the manual: name, range, default, unit text
     {
