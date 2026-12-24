@@ -200,6 +200,28 @@ int main()
             const auto z = shape (0.0f, 0.0f);
             check (z == drum, "attack / sustain 0: bit-exact");
         }
+        {   // Lite 1.1: FOCUS, LENGTH, SOFT; the defaults are the 1.0 shaper
+            auto shaped = [&] (const std::vector<float>& in, float fo, float len, float so, bool set = true)
+            {
+                TransientCore tc; tc.prepare (sr); auto v = in;
+                for (auto& x : v) { if (set) tc.setShape (fo, len, so); tc.feed (std::abs (x)); x *= tc.gain (1.0f, 0.0f); }
+                return v;
+            };
+            check (shaped (drum, 0, 15, 0) == shaped (drum, 0, 15, 0, false), "PUNCH shape at its defaults: bit-exact to 1.0");
+            const int b0 = 24000 + 2400;
+            auto lift = [&] (const std::vector<float>& v, const std::vector<float>& in, int from, int to) { return rmsDb (v, b0 + from, b0 + to) - rmsDb (in, b0 + from, b0 + to); };
+            const double s5 = lift (shaped (drum, 0, 5, 0), drum, 720, 1440), s60 = lift (shaped (drum, 0, 60, 0), drum, 720, 1440);
+            char b[160]; std::snprintf (b, sizeof b, "LENGTH: 15-30 ms after the hit %+.1f dB at 5 ms, %+.1f dB at 60 ms", s5, s60);
+            check (s60 > s5 + 2.0, b);
+            auto ghost = drum;   // a steady tone under the hits: they rise by only about 5 dB
+            for (int i = 0; i < N; ++i) ghost[(size_t) i] = (float) (0.3 * drum[(size_t) i] / 0.5 + 0.25 * std::sin (2 * pi * 120 * i / sr));
+            const double all = lift (shaped (ghost, 0, 15, 0), ghost, 0, 480), foc = lift (shaped (ghost, 1, 15, 0), ghost, 0, 480), strong = lift (shaped (drum, 1, 15, 0), drum, 0, 480);
+            std::snprintf (b, sizeof b, "FOCUS 100 %%: weak hit %+.1f -> %+.1f dB, strong hit still %+.1f dB", all, foc, strong);
+            check (foc < 0.5 * all && strong > 3.0, b);
+            const double hard = lift (shaped (drum, 0, 15, 0), drum, 0, 96), soft = lift (shaped (drum, 0, 15, 1), drum, 0, 96), body = lift (shaped (drum, 0, 15, 1), drum, 240, 720);
+            std::snprintf (b, sizeof b, "SOFT 100 %%: first 2 ms %+.1f -> %+.1f dB, 5-15 ms %+.1f dB", hard, soft, body);
+            check (soft < hard - 2.0 && body > 0.5, b);
+        }
     }
     std::printf (failures == 0 ? "TRANSIENT TESTS PASSED\n" : "%d FAILED\n", failures);
     return failures == 0 ? 0 : 1;

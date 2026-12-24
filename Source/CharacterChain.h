@@ -1,6 +1,6 @@
 #pragma once
 // Character chain (constant latency for every setting):
-//   Resynthesis (oversampled lane) -> Motion (base rate, band filters) -> Shaper (bands
+//   Resynthesis (oversampled lane; the harmonic EQ needs no oversampling and runs at the base rate) -> Motion (base rate, band filters) -> Shaper (bands
 //   oversampled, ADAA, look-ahead clipper)
 // Oversampling lanes 1x/2x/4x/8x are all padded to the slowest one, so live <-> render
 // switching never changes the plugin latency.
@@ -49,6 +49,8 @@ private:
         int latency = 0;
     };
     std::array<Lane, numLanes> lanes;
+    HarmonicEq harmonicEq;
+    juce::AudioBuffer<float> harmBuf;
     MotionStage motion;
     ShaperStage shaper;
     int enhMax = 0, numCh = 2;

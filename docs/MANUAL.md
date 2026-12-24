@@ -1,7 +1,7 @@
 ---
 title: "EasyAudio Lite User Manual"
 subtitle: "Restoration and mastering plugin for AI-generated and codec-damaged audio"
-version: "1.0.0"
+version: "1.1.0"
 ---
 
 # 1. Overview
@@ -130,6 +130,9 @@ A resonance suppressor additionally tames narrow peaks that ring for too long.
 - **RESOLUTION** (QUALITY menu): *Standard* (one 2048-point analysis) or *Multi* (4096 below 2 kHz for precise bass, 1024 above
   for fast highs).
 - **Masking** (right panel): with a psychoacoustic model only artefacts that are actually audible are removed.
+- **Hearing model (1.1):** masking, the search for resonances and Hole Fill work with the filter widths of human hearing
+  (**ERB scale**). Projects saved with 1.0 keep the old model (Bark bands), so they sound the same. The switch is the
+  parameter *Hearing Model* in your DAW's parameter list; there is no control for it in the window.
 - **Hole Fill** (right panel): puts a little soft noise back where CLEAN cuts deep - see section 6.1.
 - **DE-CLICK** (right panel) removes the short metallic snaps AI codecs put on syllable onsets. Only the part
   above 2.5 kHz of the click is lowered; kicks and rimshots are recognised (they also have low frequencies) and
@@ -141,7 +144,7 @@ Strong cleaning can leave **holes**: bins that are pulled far down while their n
 sound gets a hollow, "watery" or gurgling quality (the classic *musical noise* of spectral cleaners). **Hole Fill**
 (ADVANCED, below Masking) adds a little noise back into exactly those holes:
 
-- The noise has the **tone of the music**: its spectrum follows the input, smoothed over 1/6 octave and about 80 ms,
+- The noise has the **tone of the music**: its spectrum follows the input, smoothed over one hearing filter (1 ERB) and about 80 ms,
   so it is steady and has no gurgle of its own.
 - It goes **only where CLEAN reduces** - bins that are not touched get no fill - and it is **capped at -12 dB of the
   energy that was removed** there. It fills holes, it never rebuilds the artefact you just removed.
@@ -158,14 +161,34 @@ coming back. 100 % is the maximum the cap allows; with gentle cleaning Hole Fill
 # 7. RESYNTH (strip below every tab)
 
 One row of knobs from low to high. The dot in the title switches the section on or off.
+**CLASSIC | HARMONIC EQ** in the title chooses how LOW, MID and HIGH work; everything else stays the same.
+
+## 7.1 HARMONIC EQ
+
+Three bands like a simple equalizer, but the boost is made of **added harmonics** instead of more level. The original
+sound is not changed, something is added to it.
+
+| Control | What it does |
+|---|---|
+| **LOW** / **MID** / **HIGH** | How much is added in this range. Start around 20-40 %. |
+| Slider under the knob | LOW: up to this frequency. MID: around this frequency. HIGH: from this frequency up. |
+| **COLOR** | Left: only the 2nd harmonic (octave - warm, full). Right: more 3rd and 4th (brighter, more bite). |
+
+- The frequencies say **where the added harmonics land**, not where they come from.
+- **Chords stay clean:** inside, the sound is split into 48 narrow bands as wide as the filters of human hearing (ERB scale), and
+  each tone gets its own harmonics. An ordinary exciter also creates tones *between* the notes.
+- **Quiet and loud get the same colour:** there is no drive and no threshold.
+- No extra latency; works in LIVE too.
+
+## 7.2 CLASSIC and the other knobs
 
 | Range | Controls | Use |
 |---|---|---|
 | LOW | **Sub** (sub-octave), **Sub Note** (upper limit as a musical note, E1-C3), **Low Harm** (bass overtones - bass audible on small speakers) | Thin AI bass |
-| MID / HIGH | **Mid Harm**, **High Harm** (harmonic exciters) | Dull, flat mids and highs |
+| MID / HIGH | **Mid Harm**, **High Harm** (CLASSIC: the three-band exciter of version 1.0) | Dull, flat mids and highs |
 | AIR | **Air Band** (broad boost-only shelf, 0 to +15 dB), **Air Freq** (2.5-40 kHz corner), **Air Regen** (rebuilds the top octave a codec cut off) | Missing "air" |
 
-Start with Air Regen, then add Air Band. 40 kHz is very subtle; 10-20 kHz is clearly audible.
+Projects saved with 1.0 open in CLASSIC and sound the same. Start with Air Regen, then add Air Band. 40 kHz is very subtle; 10-20 kHz is clearly audible.
 
 # 8. MOTION tab
 
@@ -202,11 +225,17 @@ Example: saturate only the hits in the centre of the low band = LOW STEREO right
 **2. PUNCH and TAIL.** A transient shaper per band, independent of DYNAMICS.
 **PUNCH** makes hits louder (+) or softer (-); **TAIL** makes what rings on after a hit louder / roomier (+) or
 shorter and drier (-). Brings back drum and piano hits that AI generation smeared.
+The **...** button in the PUNCH row opens the shape of the hit (lit when something differs from the default):
+**FOCUS** - only clear hits are shaped, weaker ones are left alone. **LENGTH** (3-100 ms) - short: only the click, long:
+the body too. **SOFT** - rounds the very first edge of a boosted hit.
 
-**3. DYNAMICS.** A compressor per band.
+**3. DYNAMICS.** A compressor and expander per band.
 
 - **DOWN** - classic compression: loud parts above THRESH are turned down by RATIO. **UP** - quiet parts below THRESH
   are lifted (max +18 dB). **DUAL** - both at once; RATIO works downward, **UP RATIO** upward.
+- **EXPAND** - the opposite of DOWN: what is above THRESH gets *louder*, by at most 12 dB. Gives flat, squashed
+  material its life back. Start with RATIO 1.3-1.5 and THRESH a little below the hits. Watch the level: OUT CLIP catches peaks.
+- **RANGE** - the most the level may change, in every direction. *Full* = no limit (EXPAND: 12 dB).
 - **SLOW / MEDIUM / FAST** - the character. Attack and release then follow the material by themselves:
 
 | Speed | Good for | Attack (mid band) | Release (mid band) | Knee |
@@ -218,7 +247,7 @@ shorter and drier (-). Brings back drum and piano hits that AI generation smeare
 - How the times follow the material: spiky sounds get short times, dense sounds long ones (crest factor). After a
   short peak the level returns quickly, after a long loud part slowly. LOW uses longer times, HIGH shorter ones, so
   that the bass is not distorted. The speeds follow the *manner* of these compressor types; they do not model devices.
-- Meter: red = gain reduction, teal = lift.
+- Meter (right of the DYNAMICS switch): red = quieter, teal = louder.
 - **UP FLOOR** (UP / DUAL): below this level nothing is lifted (fades out over 12 dB). Keeps silence, noise and
   reverb tails down.
 - **EXPERT** - unfolds **ATTACK** and **RELEASE**. The closed line shows the times in use right now, e.g.
@@ -251,7 +280,7 @@ when one of them differs from the default.
 
 ![ANALYZER](img/analyzer.png)
 
-- **Spectrum:** Mid (teal) and Side (orange), In / Out / Hold. **BLOCK** (FFT size), **SMOOTH**, **SLOPE**,
+- **Spectrum:** Mid (teal) and Side (orange), In / Out / Hold. **BLOCK** (FFT size), **SMOOTH** (*Ear (ERB)* = as wide as the filters of human hearing, or a fixed part of an octave), **SLOPE**,
   **AVERAGE**, **CHANNEL**, **RANGE**. Hover shows frequency, note and level.
 - **AI CHECK** (measurement only, since RESET): loudness (integrated I, short-term S, true peak TP) for input and
   output, plus traffic lights:

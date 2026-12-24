@@ -7,6 +7,7 @@
 //           high-passed at the start frequency (AIR FREQ), level matched to a natural spectrum
 // Zero latency; runs after the spectral engine.
 
+#include "HarmonicEq.h"
 #include <juce_dsp/juce_dsp.h>
 #include <vector>
 
@@ -22,6 +23,19 @@ struct EnhanceParams
     float highHarm = 0.0f;   // 0..1
     float air = 0.0f;        // 0..1
     float airFreq = 11000.0f;// 6k..16k
+    // Lite 1.1: the three harmonics amounts drive either the 3-band waveshaper (classic) or the harmonic EQ
+    bool  harmonicEq = false;
+    float eqLowHz = 200.0f, eqMidHz = 900.0f, eqHighHz = 4000.0f, eqColor = 0.35f;
+
+    HarmonicEqParams harmonicEqParams() const noexcept
+    {
+        HarmonicEqParams h;
+        if (harmonicEq) { h.low = lowHarm; h.mid = midHarm; h.high = highHarm; }
+        h.lowHz = eqLowHz; h.midHz = eqMidHz; h.highHz = eqHighHz; h.color = eqColor;
+        return h;
+    }
+    // what is left for the oversampled Enhancer
+    EnhanceParams withoutEqBands() const noexcept { auto e = *this; if (harmonicEq) e.lowHarm = e.midHarm = e.highHarm = 0.0f; return e; }
 };
 
 class Enhancer

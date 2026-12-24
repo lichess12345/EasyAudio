@@ -1,3 +1,4 @@
+#include <functional>
 #include "Enhancer.h"
 #include "MotionStage.h"
 #include "CharacterChain.h"
@@ -213,6 +214,44 @@ int main() {
         const double f2 = rmsDb (runHub (hiss, hiss, up, 0).first,a,b) - rmsDb (refH,a,b);
         const bool okF = f1 < 2.0 && f1 >= -0.01 && std::abs (f2) < 0.1;
         std::printf("hub UP FLOOR: -40 dBFS with floor -30: %+.1f dB (was %+.1f), -80 dBFS with floor -60: %+.2f dB %s\n", f1, d2, f2, okF?"OK":"FAIL"); fails += okF?0:1;
+    }
+    {   // Lite 1.1: RANGE and EXPAND
+        auto loud = sine (1000, 0.25), soft = sine (1000, 0.01);   // mid band, -12 and -40 dBFS peak
+        const size_t a = (size_t) sr, b = (size_t) sr * 2 - 600;
+        const auto refL = runHub (loud, loud, ShaperParams{}, 0).first, refS = runHub (soft, soft, ShaperParams{}, 0).first;
+        auto change = [&] (const std::vector<float>& x, const std::vector<float>& ref, ShaperParams sp) { return rmsDb (runHub (x, x, sp, 0).first,a,b) - rmsDb (ref,a,b); };
+        ShaperParams p; p.band[1].dynOn = true; p.band[1].dynThrDb = -30; p.band[1].dynRatio = 4;
+        const double full = change (loud, refL, p); p.band[1].dynRangeDb = 3; const double lim = change (loud, refL, p);
+        ShaperParams u = p; u.band[1].dynDir = 1; u.band[1].dynThrDb = -20; u.band[1].dynRatio = 4; const double limUp = change (soft, refS, u);
+        const bool okR = full < -8 && std::abs (lim + 3) < 0.1 && std::abs (limUp - 3) < 0.1;
+        std::printf ("hub RANGE 3 dB: down %+.1f -> %+.2f dB, up %+.2f dB %s\n", full, lim, limUp, okR?"OK":"FAIL"); fails += okR?0:1;
+        ShaperParams x; x.band[1].dynOn = true; x.band[1].dynDir = 3; x.band[1].dynThrDb = -24; x.band[1].dynRatio = 1.5f;
+        const double up = change (loud, refL, x), quiet = change (soft, refS, x);
+        x.band[1].dynRatio = 20; const double cap = change (loud, refL, x); x.band[1].dynRangeDb = 4; const double cap4 = change (loud, refL, x);
+        const bool okE = up > 2.5 && up < 6.5 && std::abs (quiet) < 0.05 && cap <= 12.05 && cap > 11 && cap4 <= 4.05 && cap4 > 3.8;
+        std::printf ("hub EXPAND 1.5:1 @ -24 dB: loud %+.1f dB, quiet %+.2f dB; 20:1: %+.2f dB, with RANGE 4: %+.2f dB %s\n", up, quiet, cap, cap4, okE?"OK":"FAIL"); fails += okE?0:1;
+        double prev = -1; bool mono = true;   // curve: rises steadily, no jumps
+        for (float in = -60; in <= 0; in += 0.1f) { const double g = ShaperStage::expandGainDb (in, -24, 3, 6, 12); mono = mono && g >= 0 && (prev < 0 || (g >= prev - 1e-6 && g - prev < 0.25)); prev = g; }
+        std::printf ("hub EXPAND curve rises without jumps %s\n", mono?"OK":"FAIL"); fails += mono?0:1;
+    }
+    {   // Lite 1.1: harmonic EQ in the chain: same latency, idle = bit-exact, adds only harmonics, fades out without a click
+        auto chainRun = [&] (int lane, std::function<EnhanceParams (int)> par, double f, double amp) {
+            CharacterChain ch; ch.prepare (sr, 512, 2); juce::AudioBuffer<float> buf (2, 512); std::vector<float> out;
+            for (int b = 0; b < 200; ++b) { for (int i=0;i<512;++i){ float x=(float)(amp*std::sin(2*M_PI*f*(b*512+i)/sr)); buf.setSample(0,i,x); buf.setSample(1,i,x);}
+                ch.process (buf, 2, lane, par (b), true, MotionParams{}, ShaperParams{}, true); for (int i=0;i<512;++i) out.push_back (buf.getSample(0,i)); }
+            return out; };
+        EnhanceParams off, on; off.harmonicEq = on.harmonicEq = true; on.lowHarm = on.midHarm = on.highHarm = 0.5f;
+        for (int lane : { 0, 2 }) {
+            const auto plain = chainRun (lane, [&] (int) { return EnhanceParams{}; }, 440, 0.25), idle = chainRun (lane, [&] (int) { return off; }, 440, 0.25);
+            const auto wet = chainRun (lane, [&] (int) { return on; }, 440, 0.25);
+            const double fund = tone (wet, 440, sr) - tone (plain, 440, sr), h2 = tone (wet, 880, sr) - tone (wet, 440, sr);
+            const bool ok = plain == idle && std::abs (fund) < 0.05 && h2 > -30 && h2 < -6;
+            std::printf ("harmonic EQ in the chain, lane %dx: amounts 0 bit-exact %d, fundamental %+.3f dB, 2nd harmonic %.1f dB %s\n", 1<<lane, plain == idle, fund, h2, ok?"OK":"FAIL"); fails += ok?0:1; }
+        const auto sw = chainRun (0, [&] (int b) { return b < 100 ? on : off; }, 100, 0.25), dry = chainRun (0, [&] (int) { return off; }, 100, 0.25);
+        double step = 0, stepOn = 0, tail = 0; for (size_t i = 60*512; i < sw.size(); ++i) { const double d = std::abs ((sw[i]-dry[i]) - (sw[i-1]-dry[i-1]));
+            if (i < 95*512) stepOn = std::max (stepOn, d); else step = std::max (step, d); if (i > 150*512) tail = std::max (tail, (double) std::abs (sw[i]-dry[i])); }
+        const bool okF = step < 1.5 * stepOn && tail == 0.0;
+        std::printf ("harmonic EQ switched off: largest step %.2e (running %.2e), rest %.1e %s\n", step, stepOn, tail, okF?"OK":"FAIL"); fails += okF?0:1;
     }
     {   // harmonics (single control): odd = symmetric, even = even only (twin shaper), both = asymmetric
         auto x = sine (1000, 0.4);

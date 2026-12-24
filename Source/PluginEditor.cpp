@@ -65,6 +65,18 @@ void ClarityLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int 
 void ClarityLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float, float,
                                            juce::Slider::SliderStyle, juce::Slider& s)
 {
+    if (s.isBar())   // small value field: drag it, the level fills it from the left
+    {
+        auto r = s.getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (panel.brighter (0.05f)); g.fillRoundedRectangle (r, 4.0f);
+        {
+            juce::Graphics::ScopedSaveState keep (g);
+            g.reduceClipRegion (r.withRight (std::max (r.getX() + 1.0f, pos)).toNearestInt());
+            g.setColour (accent.withAlpha (0.28f)); g.fillRoundedRectangle (r, 4.0f);
+        }
+        g.setColour (panelLine); g.drawRoundedRectangle (r, 4.0f, 1.0f);
+        return;
+    }
     const float cy = (float) y + (float) h * 0.5f;
     auto track = juce::Rectangle<float> ((float) x, cy - 2.0f, (float) w, 4.0f);
     g.setColour (panelLine); g.fillRoundedRectangle (track, 2.0f);
@@ -212,7 +224,7 @@ void ReductionGraph::timerCallback()
         red[(size_t) i]  = r > red[(size_t) i] ? r : red[(size_t) i] * 0.6f + r * 0.4f;
         peak[(size_t) i] = std::max (red[(size_t) i], peak[(size_t) i] - 0.25f);
     }
-    specSettings.fftOrder = 13; specSettings.smoothOct = 1.0f / 6.0f; specSettings.slopeDb = 4.5f; specSettings.avgMs = 250.0f;
+    specSettings.fftOrder = 13; specSettings.smoothOct = -1.0f; specSettings.slopeDb = 4.5f; specSettings.avgMs = 250.0f;
     spectrum.update (proc.getCapture(), 0, specSettings, 1.0f / 30.0f);
 
     const float m = proc.maxReductionDb();
@@ -510,13 +522,33 @@ ClarityMainView::ClarityMainView (ClarityAudioProcessor& p) : proc (p), graph (p
                                   "40 kHz is very subtle (most of the boost is above hearing). Air Regen starts here too.");
     eSub.slider.setTooltip ("Sub: adds a new bass note one octave below your bass (up to SUB NOTE). "
                             "Fills thin bass on big speakers. Start around 20-40 %.");
-    eLow.slider.setTooltip ("Low Harm (bass, below 200 Hz): adds overtones of the bass, so it stays audible on "
-                            "small speakers and phones. Only the overtones are added, the bass itself is untouched.");
-    eMid.slider.setTooltip ("Mid Harm (voices and instruments, 200 Hz - 4 kHz): adds soft overtones like light tape or "
-                            "tube saturation - more body and presence, vocals come forward. Only the overtones are added, "
-                            "the original stays as it is. Start around 10-30 %.");
-    eHigh.slider.setTooltip ("High Harm (above 4 kHz): adds overtones to hi-hats, cymbals and sibilants - more sparkle. "
-                             "Go easy on harsh material.");
+    setupKnob (eColor, ParamID::eqHarmColor, "Color");
+    eColor.slider.setTooltip ("Harmonic EQ only: which harmonics do the boosting. Left = 2nd (octave: warm, full), "
+                              "right = more 3rd and 4th (brighter, more bite).");
+    const char* eqIds[3] = { ParamID::eqHarmLowHz, ParamID::eqHarmMidHz, ParamID::eqHarmHighHz };
+    const char* eqTips[3] = { "LOW: harmonics below about this frequency. Drag sideways or double-click to type.", "MID: harmonics around this frequency.", "HIGH: harmonics above about this frequency." };
+    for (size_t i = 0; i < 3; ++i)
+    {
+        setupBar (eqHz[i], eqIds[i], {});
+        eqHz[i].slider.setSliderStyle (juce::Slider::LinearBar);
+        eqHz[i].slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+        eqHz[i].slider.setTooltip (eqTips[i]);
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& b = i == 0 ? modeClassic : modeHarmEq;
+        b.setComponentID ("block");
+        b.onClick = [this, i]
+        {
+            auto* prm = proc.apvts.getParameter (ParamID::enhMode);
+            prm->beginChangeGesture(); prm->setValueNotifyingHost ((float) i); prm->endChangeGesture();
+            updateSectionStates();
+        };
+        addAndMakeVisible (b);
+    }
+    modeClassic.setTooltip ("LOW / MID / HIGH as in 1.0: a three-band exciter.");
+    modeHarmEq.setTooltip ("LOW / MID / HIGH as an equalizer that boosts by adding harmonics instead of turning the level up. "
+                           "Every tone gets its own harmonics, so chords stay clean, and quiet parts get as much as loud ones.");
     eAir.slider.setTooltip ("Air Regen: rebuilds the top end that MP3/AI codecs cut off. It creates the overtones of the "
                             "content around half of AIR FREQ and adds only what lies above AIR FREQ. "
                             "100 % = a natural continuation of the spectrum. Pairs well with AIR BAND.");
@@ -711,10 +743,35 @@ static void setGroupEnabled (std::initializer_list<juce::Component*> comps, bool
 void ClarityMainView::updateSectionStates()
 {
     auto on = [this] (const char* id) { return proc.apvts.getRawParameterValue (id)->load() > 0.5f ? 1 : 0; };
-    const std::array<int, 5> st { on (ParamID::cleanOn), on (ParamID::enhanceOn), on (ParamID::motionOn), on (ParamID::satOn),
-                                  on (ParamID::liveMode) };
+    const std::array<int, 6> st { on (ParamID::cleanOn), on (ParamID::enhanceOn), on (ParamID::motionOn), on (ParamID::satOn),
+                                  on (ParamID::liveMode), on (ParamID::enhMode) };
     if (st == lastStates) return;
+    const bool modeChanged = st[5] != lastStates[5];
     lastStates = st;
+    if (modeChanged)
+    {
+        const bool eq = harmonicEq();
+        modeClassic.setToggleState (! eq, juce::dontSendNotification); modeHarmEq.setToggleState (eq, juce::dontSendNotification);
+        const char* names[2][3] = { { "Low Harm", "Mid Harm", "High Harm" }, { "Low", "Mid", "High" } };
+        const char* tips[2][3] = {
+            { "Low Harm (bass, below 200 Hz): adds overtones of the bass, so it stays audible on "
+              "small speakers and phones. Only the overtones are added, the bass itself is untouched.",
+              "Mid Harm (voices and instruments, 200 Hz - 4 kHz): adds soft overtones like light tape or "
+              "tube saturation - more body and presence, vocals come forward. Only the overtones are added, "
+              "the original stays as it is. Start around 10-30 %.",
+              "High Harm (above 4 kHz): adds overtones to hi-hats, cymbals and sibilants - more sparkle. "
+              "Go easy on harsh material." },
+            { "Low: more weight and warmth, made of harmonics that land below the frequency set underneath. Start around 20-40 %.",
+              "Mid: more body and presence, made of harmonics around the frequency set underneath. Start around 20-40 %.",
+              "High: more sparkle and definition, made of harmonics above the frequency set underneath. Start around 20-40 %." } };
+        Knob* k[3] = { &eLow, &eMid, &eHigh };
+        for (int i = 0; i < 3; ++i)
+        {
+            k[i]->label.setText (names[eq ? 1 : 0][i], juce::dontSendNotification);
+            k[i]->slider.setTooltip (tips[eq ? 1 : 0][i]);
+        }
+        layoutResynth();
+    }
 
     setGroupEnabled ({ &strength.slider, &strength.label, &detail.slider, &detail.label, &attack.slider, &attack.label,
                        &release.slider, &release.label, &bright.slider, &bright.label,
@@ -725,7 +782,8 @@ void ClarityMainView::updateSectionStates()
     graph.setAlpha (st[0] == 1 ? 1.0f : 0.35f);
     setGroupEnabled ({ &eSub.slider, &eSub.label, &eSubFreq.slider, &eSubFreq.label, &eLow.slider, &eLow.label,
                        &eMid.slider, &eMid.label, &eHigh.slider, &eHigh.label, &eAir.slider, &eAir.label,
-                       &eAirBand.slider, &eAirBand.label, &eAirBandHz.slider, &eAirBandHz.label }, st[1] == 1);
+                       &eAirBand.slider, &eAirBand.label, &eAirBandHz.slider, &eAirBandHz.label,
+                       &eColor.slider, &eColor.label, &eqHz[0].slider, &eqHz[1].slider, &eqHz[2].slider, &modeClassic, &modeHarmEq }, st[1] == 1);
     motionPanel.setSectionEnabled (st[2] == 1);
     shaperPanel.setSectionEnabled (st[3] == 1);
     // LIVE fixes the CLEAN resolution and the oversampling
@@ -780,6 +838,33 @@ void ClarityMainView::paint (juce::Graphics& g)
     g.setColour (textDim); g.drawText ("VOLUME", (int) rp.getX() + 14, 652, 70, 24, juce::Justification::centredLeft);
 }
 
+void ClarityMainView::layoutResynth()
+{
+    enhanceTgl.setBounds (enhanceArea.getX() + 4, enhanceArea.getY() + 2, 28, 28);
+    auto mode = juce::Rectangle<int> (enhanceArea.getX() + 104, enhanceArea.getY() + 5, 182, 22);
+    modeClassic.setBounds (mode.removeFromLeft (78)); mode.removeFromLeft (2); modeHarmEq.setBounds (mode);
+    const bool eq = harmonicEq();
+    eColor.slider.setVisible (eq); eColor.label.setVisible (eq);
+    for (auto& f : eqHz) { f.slider.setVisible (eq); f.label.setVisible (false); }
+    auto kr = enhanceArea.reduced (8, 6).withTrimmedTop (24);
+    std::vector<Knob*> ek { &eSub, &eSubFreq, &eLow, &eMid, &eHigh };
+    if (eq) ek.push_back (&eColor);
+    for (auto* k : { &eAirBand, &eAirBandHz, &eAir }) ek.push_back (k);
+    const int kw = kr.getWidth() / (int) ek.size();
+    for (auto* k : ek)
+    {
+        auto cell = kr.removeFromLeft (kw);
+        k->label.setBounds (cell.removeFromTop (16));
+        const int band = k == &eLow ? 0 : k == &eMid ? 1 : k == &eHigh ? 2 : -1;
+        if (eq)   // all knobs keep one size
+        {
+            auto f = cell.removeFromBottom (18);
+            if (band >= 0) eqHz[(size_t) band].slider.setBounds (f.withSizeKeepingCentre (62, 17));
+        }
+        k->slider.setBounds (cell);
+    }
+}
+
 void ClarityMainView::resized()
 {
     auto all = getLocalBounds();
@@ -824,18 +909,7 @@ void ClarityMainView::resized()
         }
         bandFilter.setBounds (quality.box.getX() + 10, y, 220, 96);
     }
-    {
-        enhanceTgl.setBounds (enhanceArea.getX() + 4, enhanceArea.getY() + 2, 28, 28);
-        auto kr = enhanceArea.reduced (8, 6).withTrimmedTop (24);
-        Knob* ek[] = { &eSub, &eSubFreq, &eLow, &eMid, &eHigh, &eAirBand, &eAirBandHz, &eAir };
-        const int kw = kr.getWidth() / 8;
-        for (auto* k : ek)
-        {
-            auto cell = kr.removeFromLeft (kw);
-            k->label.setBounds (cell.removeFromTop (16));
-            k->slider.setBounds (cell);
-        }
-    }
+    layoutResynth();
 
     // header preset bar (centred above graph)
     liveBtn.setBounds (414, 13, 48, 28);
@@ -1222,7 +1296,7 @@ AnalyzerView::AnalyzerView (ClarityAudioProcessor& p) : proc (p)
         addAndMakeVisible (b); addAndMakeVisible (l);
     };
     box (blockBox, blockL, "BLOCK", { "4096", "8192", "16384", "32768" }, 1);
-    box (smoothBox, smoothL, "SMOOTH", { "Off", "1/12 oct", "1/6 oct", "1/3 oct" }, 2);
+    box (smoothBox, smoothL, "SMOOTH", { "Off", "1/12 oct", "1/6 oct", "1/3 oct", "Ear (ERB)" }, 4);
     box (slopeBox, slopeL, "SLOPE", { "0 dB/oct", "3 dB/oct", "4.5 dB/oct", "6 dB/oct" }, 2);
     box (avgBox, avgL, "AVERAGE", { "Fast", "300 ms", "1 s", "3 s" }, 1);
     box (chanBox, chanL, "CHANNEL", { "Mid + Side", "Mid", "Side", "Left", "Right" }, 0);
@@ -1361,8 +1435,8 @@ void AnalyzerView::timerCallback()
     lastTime = now;
 
     settings.fftOrder = 12 + blockBox.getSelectedItemIndex();
-    const float sm[4] = { 0.0f, 1.0f / 12.0f, 1.0f / 6.0f, 1.0f / 3.0f };
-    settings.smoothOct = sm[std::clamp (smoothBox.getSelectedItemIndex(), 0, 3)];
+    const float sm[5] = { 0.0f, 1.0f / 12.0f, 1.0f / 6.0f, 1.0f / 3.0f, -1.0f };   // -1: one ERB
+    settings.smoothOct = sm[std::clamp (smoothBox.getSelectedItemIndex(), 0, 4)];
     const float sl[4] = { 0.0f, 3.0f, 4.5f, 6.0f };
     settings.slopeDb = sl[std::clamp (slopeBox.getSelectedItemIndex(), 0, 3)];
     const float av[4] = { 60.0f, 300.0f, 1000.0f, 3000.0f };
@@ -1845,7 +1919,7 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
         C.range.getProperties().set ("look", "text");
         C.range.setComponentID ("range" + juce::String (b));
         C.range.setTooltip ("Click to change where the three bands are split.");
-        C.range.onClick = [this, b] { popup.open (-1, cols[(size_t) b].range.getBounds().getBottomLeft()); };
+        C.range.onClick = [this, b] { popup.open (Popup::split, b, cols[(size_t) b].range.getBounds().getBottomLeft()); };
         addAndMakeVisible (C.range);
 
         setupK (C.ms, ParamID::sp (b, "MS"), "STEREO",
@@ -1858,20 +1932,32 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
         setupK (C.trAtk, ParamID::sp (b, "TrAtk"), "PUNCH", "Hits of this band louder (+) or softer (-) - a transient shaper. "
                 "Brings back drum and piano hits that AI generation smeared. Follows STEREO.");
         setupK (C.trSus, ParamID::sp (b, "TrSus"), "TAIL", "What rings on after each hit: louder / more room (+) or shorter and drier (-) - a transient shaper. Follows STEREO.");
+        C.punchMore.setComponentID ("block");
+        C.punchMore.setName ("punch" + juce::String (b));
+        C.punchMore.setTooltip ("Shape of PUNCH: FOCUS, LENGTH and SOFT. Lit = something differs from the default.");
+        C.punchMore.onClick = [this, b] { popup.open (Popup::punch, b, cols[(size_t) b].trAtk.s.getBounds().getBottomLeft()); };
+        addAndMakeVisible (C.punchMore);
 
         toggle (C.dynOn, ParamID::sp (b, "DynOn"), C.dynOnAtt, "switch", "Band compressor on/off. Runs in front of the saturation. Its settings are kept while it is off.");
-        const char* dirTips[3] = { "Classic compression: what is above the threshold gets quieter.",
+        const char* dirTips[4] = { "Classic compression: what is above the threshold gets quieter.",
                                    "Upward compression: quiet parts below the threshold are lifted (max +18 dB, nothing below UP FLOOR).",
-                                   "Both at once: RATIO works downward, UP RATIO upward." };
+                                   "Both at once: RATIO works downward, UP RATIO upward.",
+                                   "Upward expansion: what is above the threshold gets louder (max +12 dB) - more life and punch for flat, squashed material." };
         const char* speedTips[3] = { "Slow and gentle, like an opto or tube compressor: vocals, bass, pads, whole mixes. The attack and release times follow the material.",
                                      "All-round, like a VCA compressor. The attack and release times follow the material.",
                                      "Fast and firm, like a FET or PWM compressor: drums and peaks. The attack and release times follow the material." };
+        for (int k = 0; k < 4; ++k)
+        {
+            auto& d = C.dir[(size_t) k];
+            d.setComponentID ("block"); addAndMakeVisible (d);
+            d.setTooltip (dirTips[k]);
+            d.onClick = [this, b, k] { setChoice (ParamID::sp (b, "DynDir"), k); refreshStates(); };
+        }
         for (int k = 0; k < 3; ++k)
         {
-            auto& d = C.dir[(size_t) k]; auto& sp = C.speed[(size_t) k];
-            for (auto* t : { &d, &sp }) { t->setComponentID ("block"); addAndMakeVisible (*t); }
-            d.setTooltip (dirTips[k]); sp.setTooltip (speedTips[k]);
-            d.onClick = [this, b, k] { setChoice (ParamID::sp (b, "DynDir"), k); refreshStates(); };
+            auto& sp = C.speed[(size_t) k];
+            sp.setComponentID ("block"); addAndMakeVisible (sp);
+            sp.setTooltip (speedTips[k]);
             sp.onClick = [this, b, k]
             {   // choosing a speed always means: the material sets the times
                 setChoice (ParamID::sp (b, "DynSpeed"), k);
@@ -1884,7 +1970,8 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
             };
         }
         setupK (C.thr, ParamID::sp (b, "DynThr"), "THRESH", "Threshold of the band compressor.");
-        setupK (C.ratio, ParamID::sp (b, "DynRatio"), "RATIO", "Compression ratio. In DUAL: the downward ratio.");
+        setupK (C.ratio, ParamID::sp (b, "DynRatio"), "RATIO", "How strong the dynamics work. In DUAL: the downward ratio. In EXPAND: 2:1 = 1 dB above the threshold becomes 2 dB.");
+        setupK (C.dynRange, ParamID::sp (b, "DynRange"), "RANGE", "The most the level may change, up or down. Full = no limit (EXPAND: 12 dB).");
         setupK (C.upRatio, ParamID::sp (b, "DynUpRatio"), "UP RATIO", "Ratio of the upward part (quiet parts lifted), set separately from the downward RATIO.");
         setupK (C.floor, ParamID::sp (b, "DynFloor"), "UP FLOOR", "Below this level quiet parts are no longer lifted "
                 "(the lift fades out over 12 dB). Keeps silence, noise and reverb tails down. Lower = lifts quieter parts too.");
@@ -1910,7 +1997,7 @@ ShaperPanel::ShaperPanel (ClarityAudioProcessor& p) : proc (p), popup (p)
         C.details.setComponentID ("block");
         C.details.setName ("details" + juce::String (b));
         C.details.setTooltip ("Curve display, ceiling, mix, added 2nd / 3rd harmonic and the amount of even harmonics. Lit = something differs from the default.");
-        C.details.onClick = [this, b] { popup.open (b, cols[(size_t) b].satOn.getBounds().getTopLeft()); };
+        C.details.onClick = [this, b] { popup.open (Popup::saturation, b, cols[(size_t) b].satOn.getBounds().getTopLeft()); };
         addAndMakeVisible (C.details);
         smallLabel (C.harmL, "HARM", true);
         setupHarmButtons (*this, proc.apvts, C.harm, b);
@@ -1993,6 +2080,10 @@ void ShaperPanel::refreshStates()
         for (auto* w : { "Ceil", "Mix", "H2", "H3", "AsymAmt" })
             if (auto* prm = proc.apvts.getParameter (ParamID::sp (b, w))) if (std::abs (prm->getValue() - prm->getDefaultValue()) > 1.0e-4f) changed = 1;
         st.push_back (changed);
+        int shaped = 0;
+        for (auto* w : { "TrFocus", "TrLen", "TrSoft" })
+            if (auto* prm = proc.apvts.getParameter (ParamID::sp (b, w))) if (std::abs (prm->getValue() - prm->getDefaultValue()) > 1.0e-4f) shaped = 1;
+        st.push_back (shaped);
         st.push_back (cols[(size_t) b].expert.getToggleState() ? 1 : 0);
     }
     if (st == last) return;
@@ -2002,18 +2093,19 @@ void ShaperPanel::refreshStates()
     for (int b = 0; b < 3; ++b)
     {
         auto& C = cols[(size_t) b];
-        const int* v = st.data() + 4 + b * 9;
+        const int* v = st.data() + 4 + b * 10;
         C.range.setButtonText (ranges[b]);
         C.dynOn.getProperties().set ("info", v[0] ? "" : "OFF");
         C.satOn.getProperties().set ("info", v[1] ? "" : "OFF");
         const bool anyAuto = v[4] || v[5];
+        for (int k = 0; k < 4; ++k) C.dir[(size_t) k].setToggleState (v[2] == k, juce::dontSendNotification);
         for (int k = 0; k < 3; ++k)
         {
-            C.dir[(size_t) k].setToggleState (v[2] == k, juce::dontSendNotification);
             C.speed[(size_t) k].setToggleState (anyAuto && v[3] == k, juce::dontSendNotification);   // both times manual: no speed is active
         }
         showHarm (C.harm, v[6]);
         C.details.setToggleState (v[7] == 1, juce::dontSendNotification);
+        C.punchMore.setToggleState (v[8] == 1, juce::dontSendNotification);
     }
     for (auto* c : getChildren()) if (c != &popup) dim (*c, sectionOn);
     resized();
@@ -2069,7 +2161,7 @@ void ShaperPanel::resized()
         c.removeFromLeft (6);
         clipLook.l.setBounds (c.removeFromLeft (76)); clipLook.s.setBounds (c);
     }
-    constexpr int gap = 12, titleH = 28, meterH = 14, sep = 7;
+    constexpr int gap = 12, titleH = 28, sep = 7;
     const int cw = (r.getWidth() - 2 * gap) / 3;
 
     // One row height for all bands: as tall as the fullest band allows
@@ -2080,8 +2172,7 @@ void ShaperPanel::resized()
         if (C.dynOn.getToggleState())
         {
             const bool up = C.dir[1].getToggleState(), dual = C.dir[2].getToggleState();
-            rows += 4 + (dual ? 1 : 0) + (up || dual ? 1 : 0) + (C.expert.getToggleState() ? 2 : 0);
-            fixed += meterH;
+            rows += 6 + (dual ? 1 : 0) + (up || dual ? 1 : 0) + (C.expert.getToggleState() ? 2 : 0);
         }
         if (C.satOn.getToggleState()) rows += 2;
         rowH = std::min (rowH, (r.getHeight() - fixed) / rows);
@@ -2100,10 +2191,10 @@ void ShaperPanel::resized()
         auto show = [] (K& k, bool on) { k.s.setVisible (on); k.l.setVisible (on); };
         auto place = [&] (K& k) { auto row = c.removeFromTop (rowH); k.l.setBounds (row.removeFromLeft (labelW).translated (-4, 0)); k.s.setBounds (row); };
         auto button = [btnH] (juce::Component& t, juce::Rectangle<int> cell) { t.setBounds (cell.withSizeKeepingCentre (cell.getWidth(), btnH)); };
-        auto segment = [&] (std::array<juce::TextButton, 3>& t, juce::Rectangle<int> cell)
+        auto segment = [&] (auto& t, juce::Rectangle<int> cell)
         {
-            const int w = cell.getWidth();
-            for (int k = 0; k < 3; ++k) button (t[(size_t) k], { cell.getX() + k * w / 3, cell.getY(), (k + 1) * w / 3 - k * w / 3 - (k < 2 ? 2 : 0), cell.getHeight() });
+            const int w = cell.getWidth(), n = (int) t.size();
+            for (int k = 0; k < n; ++k) button (t[(size_t) k], { cell.getX() + k * w / n, cell.getY(), (k + 1) * w / n - k * w / n - (k < n - 1 ? 2 : 0), cell.getHeight() });
         };
         auto line = [&] (int i) { C.lines[(size_t) i] = c.getY() + sep / 2; c.removeFromTop (sep); };
 
@@ -2113,15 +2204,21 @@ void ShaperPanel::resized()
             c.removeFromBottom (sep); C.lines[2] = c.getBottom() + sep / 2;
         }
         for (auto* k : { &C.ms, &C.ts, &C.trAtk, &C.trSus }) place (*k);
+        {   // "..." at the end of the PUNCH row
+            auto row = C.trAtk.s.getBounds();
+            button (C.punchMore, row.removeFromRight (26)); row.removeFromRight (3);
+            C.trAtk.s.setBounds (row);
+        }
         line (0);
 
         // dynamics
         const bool dyn = C.dynOn.getToggleState(), up = C.dir[1].getToggleState(), dual = C.dir[2].getToggleState();
         const bool ex = dyn && C.expert.getToggleState(), aA = C.autoAtt.getToggleState(), aR = C.autoRel.getToggleState();
-        for (auto* k : { &C.thr, &C.ratio }) show (*k, dyn);
+        for (auto* k : { &C.thr, &C.ratio, &C.dynRange }) show (*k, dyn);
         show (C.upRatio, dyn && dual); show (C.floor, dyn && (up || dual));
         C.expert.setVisible (dyn);
-        for (int k = 0; k < 3; ++k) { C.dir[(size_t) k].setVisible (dyn); C.speed[(size_t) k].setVisible (dyn); }
+        for (auto& t : C.dir) t.setVisible (dyn);
+        for (auto& t : C.speed) t.setVisible (dyn);
         C.att.l.setVisible (ex); C.rel.l.setVisible (ex); C.autoAtt.setVisible (ex); C.autoRel.setVisible (ex);
         C.att.s.setVisible (ex && ! aA); C.rel.s.setVisible (ex && ! aR); C.attNow.setVisible (ex && aA); C.relNow.setVisible (ex && aR);
         auto hdr = c.removeFromTop (rowH);
@@ -2129,11 +2226,12 @@ void ShaperPanel::resized()
         else
         {
             button (C.dynOn, hdr.removeFromLeft (92));
-            segment (C.dir, hdr);
-            C.meter = c.removeFromTop (meterH);
+            hdr.removeFromLeft (8); C.meter = hdr;
+            segment (C.dir, c.removeFromTop (rowH));
             segment (C.speed, c.removeFromTop (rowH));
             place (C.thr); place (C.ratio);
             if (dual) place (C.upRatio);
+            place (C.dynRange);
             if (up || dual) place (C.floor);
             button (C.expert, c.removeFromTop (rowH));
             if (ex)
@@ -2170,22 +2268,26 @@ void ShaperPanel::resized()
 }
 
 //==============================================================================
-void ShaperPanel::Popup::open (int saturationBand, juce::Point<int> anchor)
+void ShaperPanel::Popup::open (Kind what, int forBand, juce::Point<int> anchor)
 {
-    band = saturationBand;
+    kind = what; band = forBand;
     struct Row { juce::String id, name, tip; };
     std::vector<Row> def;
-    if (band < 0)
+    if (kind == split)
         def = { { ParamID::shX (0), "LOW | MID", "Split between the LOW and the MID band." },
                 { ParamID::shX (1), "MID | HIGH", "Split between the MID and the HIGH band." } };
+    else if (kind == punch)
+        def = { { ParamID::sp (band, "TrFocus"), "FOCUS", "Only clear hits are shaped, weaker ones are left alone. 0 % = every hit." },
+                { ParamID::sp (band, "TrLen"), "LENGTH", "How long a hit is shaped: short = only the click, long = the body too." },
+                { ParamID::sp (band, "TrSoft"), "SOFT", "Rounds the very first edge of a boosted hit. 0 % = hard." } };
     else
         def = { { ParamID::sp (band, "Ceil"), "CEILING", "Level at which the curve limits: lower = clips earlier." },
                 { ParamID::sp (band, "Mix"), "MIX", "Dry / wet of this band's saturation." },
                 { ParamID::sp (band, "H2"), "ADD 2ND", "Adds a 2nd harmonic at any level (warm)." },
                 { ParamID::sp (band, "H3"), "ADD 3RD", "Adds a 3rd harmonic at any level (edge)." },
                 { ParamID::sp (band, "AsymAmt"), "EVEN AMT", "EVEN / BOTH only: how strong the even harmonics are. ODD ignores it." } };
-    const int curveH = band < 0 ? 0 : 96, w = 250, hgt = 32 + curveH + (int) def.size() * 26 + 8;
-    box = juce::Rectangle<int> (anchor.x, band < 0 ? anchor.y + 2 : anchor.y - hgt - 4, w, hgt).constrainedWithin (getLocalBounds().reduced (6));
+    const int curveH = kind == saturation ? 96 : 0, w = 250, hgt = 32 + curveH + (int) def.size() * 26 + 8;
+    box = juce::Rectangle<int> (anchor.x, kind != saturation ? anchor.y + 2 : anchor.y - hgt - 4, w, hgt).constrainedWithin (getLocalBounds().reduced (6));
     auto r = box.reduced (12, 0).withTrimmedTop (32);
     curveArea = r.removeFromTop (curveH).withTrimmedBottom (curveH > 0 ? 8 : 0);
     for (size_t i = 0; i < rows.size(); ++i)
@@ -2206,12 +2308,12 @@ void ShaperPanel::Popup::paint (juce::Graphics& g)
 {
     g.fillAll (bg.withAlpha (0.45f));
     const auto b = box.toFloat();
-    const auto col = band < 0 ? accent : shaperCols[band];
+    const auto col = kind == split ? accent : shaperCols[band];
     g.setColour (panel.brighter (0.05f)); g.fillRoundedRectangle (b, 8.0f);
     g.setColour (col.withAlpha (0.6f)); g.drawRoundedRectangle (b.reduced (0.5f), 8.0f, 1.0f);
     g.setColour (col); g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-    g.drawText (band < 0 ? juce::String ("BAND SPLIT") : juce::String (shaperNames[band]) + "  SATURATION", b.reduced (12.0f, 0.0f).withHeight (30.0f), juce::Justification::centredLeft);
-    if (band < 0) return;
+    g.drawText (kind == split ? juce::String ("BAND SPLIT") : juce::String (shaperNames[band]) + (kind == punch ? "  PUNCH" : "  SATURATION"), b.reduced (12.0f, 0.0f).withHeight (30.0f), juce::Justification::centredLeft);
+    if (kind != saturation) return;
     const auto r = curveArea.toFloat();
     g.setColour (bg); g.fillRoundedRectangle (r, 4.0f);
     g.setColour (grid);

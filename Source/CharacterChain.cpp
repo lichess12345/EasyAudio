@@ -33,6 +33,8 @@ void CharacterChain::prepare (double sampleRate, int maxBlock, int numChannels, 
         if (live && i > liveLane) { L.pad.prepare (numCh, 0); continue; }
         L.pad.prepare (numCh, enhMax - L.latency);
     }
+    harmonicEq.prepare (sampleRate, numCh);
+    harmBuf.setSize (numCh, std::max (1, maxBlock));
     const int fir = live ? 0 : firLengthFor (sampleRate);
     motion.prepare (sampleRate, maxBlock, numCh, fir, firPartition);
     shaper.prepare (sampleRate, maxBlock, numCh, fir, firPartition, live);
@@ -48,16 +50,31 @@ void CharacterChain::process (juce::AudioBuffer<float>& buffer, int numChannels,
     laneIndex = liveMode ? liveLane : std::clamp (laneIndex, 0, numLanes - 1);
     auto& L = lanes[(size_t) laneIndex];
 
-    const bool doEnh = active && enhanceOn && Enhancer::isActive (ep);
+    // Harmonic EQ: reads the input of the chain, its harmonics are added behind the lane. They come out earlier than
+    // the dry signal by the latency of the lane, which offsets a part of the band filters' own delay.
+    const bool eqOn = active && enhanceOn && ep.harmonicEqParams().active();
+    const bool doHarm = eqOn || (active && ! harmonicEq.isIdle());
+    if (doHarm)
+    {
+        if (n > harmBuf.getNumSamples()) harmBuf.setSize (numCh, n, false, false, true);
+        for (int c = 0; c < nc; ++c) harmBuf.clear (c, 0, n);
+        auto hp = ep.harmonicEqParams();
+        if (! eqOn) hp.low = hp.mid = hp.high = 0.0f;   // switched off: fade out
+        harmonicEq.process (buffer.getArrayOfReadPointers(), harmBuf.getArrayOfWritePointers(), nc, n, hp);
+    }
+    else if (! harmonicEq.isIdle()) harmonicEq.reset();
+
+    const auto rest = ep.withoutEqBands();
+    const bool doEnh = active && enhanceOn && Enhancer::isActive (rest);
     if (doEnh)
     {
-        if (L.os == nullptr) L.enhancer.process (buffer.getArrayOfWritePointers(), nc, n, ep);
+        if (L.os == nullptr) L.enhancer.process (buffer.getArrayOfWritePointers(), nc, n, rest);
         else
         {
             juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), (size_t) nc, (size_t) n);
             auto up = L.os->processSamplesUp (block);
             float* ptrs[2] = { up.getChannelPointer (0), nc > 1 ? up.getChannelPointer (1) : nullptr };
-            L.enhancer.process (ptrs, nc, (int) up.getNumSamples(), ep);
+            L.enhancer.process (ptrs, nc, (int) up.getNumSamples(), rest);
             L.os->processSamplesDown (block);
         }
         L.pad.process (buffer.getArrayOfWritePointers(), nc, n);
@@ -73,6 +90,9 @@ void CharacterChain::process (juce::AudioBuffer<float>& buffer, int numChannels,
         }
         L.pad.process (buffer.getArrayOfWritePointers(), nc, n);
     }
+
+    if (doHarm)
+        for (int c = 0; c < nc; ++c) buffer.addFrom (c, 0, harmBuf, c, 0, n);
 
     MotionParams m = mp;  if (! active) m.enabled = false;
     ShaperParams s = sp;  if (! active) s.enabled = false;

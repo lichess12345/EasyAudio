@@ -78,7 +78,7 @@ private:
 struct SpectrumSettings
 {
     int   fftOrder = 13;        // 12..15 -> 4096..32768
-    float smoothOct = 1.0f / 6.0f;   // 0 = off
+    float smoothOct = 1.0f / 6.0f;   // 0 = off, < 0 = one ERB (as wide as the hearing filter)
     float slopeDb = 4.5f;       // dB per octave, pivot 1 kHz
     float avgMs = 300.0f;       // exponential averaging time
     int   channelMode = 0;      // Mid, Side, Left, Right

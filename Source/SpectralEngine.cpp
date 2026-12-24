@@ -1,4 +1,5 @@
 #include "SpectralEngine.h"
+#include "Erb.h"
 #include <algorithm>
 #include <cmath>
 
@@ -78,39 +79,56 @@ void SpectralEngine::prepare (double sampleRate, int /*maxBlockSize*/, int numCh
     for (size_t k = 0; k < nb; ++k)
         binHz[k] = (float) ((double) k * sr / (double) fftSize);
 
-    // Masking model: Bark scale (Zwicker / Traunmueller form), 1-Bark bands, Schroeder spreading
-    binBark.resize (nb); binBand.resize (nb); audible.assign (nb, 1.0f);
-    bandBins.fill (0.0f);
-    numBands = 1;
-    for (size_t k = 0; k < nb; ++k)
+    // Hearing models. Bark (1.0): Zwicker / Traunmueller scale, Schroeder spreading.
+    // ERB: Glasberg & Moore scale, rounded-exponential filters (1 + p g) exp (-p g). One ERB away p g = 4 on both sides
+    // at low level; towards higher frequencies masking reaches further, 2.8 is the slope for a masker of about 75 dB SPL.
+    audible.assign (nb, 1.0f);
+    for (int m = 0; m < 2; ++m)
     {
-        const double f = binHz[k];
-        const double z = 13.0 * std::atan (0.00076 * f) + 3.5 * std::atan ((f / 7500.0) * (f / 7500.0));
-        binBark[k] = (float) z;
-        binBand[k] = std::clamp ((int) z, 0, maxBands - 1);
-        bandBins[(size_t) binBand[k]] += 1.0f;
-        numBands = std::max (numBands, binBand[k] + 1);
-    }
-    for (int i = 0; i < maxBands; ++i)
-        for (int j = 0; j < maxBands; ++j)
+        auto& e = ear[(size_t) m];
+        e = {};
+        e.binBand.resize (nb); e.fillLo.resize (nb); e.fillHi.resize (nb);
+        for (size_t k = 0; k < nb; ++k)
         {
-            const double dz = (double) (i - j) + 0.474;   // maskee i, masker j
-            const double sfDb = 15.81 + 7.5 * dz - 17.5 * std::sqrt (1.0 + dz * dz);
-            spread[(size_t) i][(size_t) j] = (float) std::pow (10.0, sfDb / 10.0);
+            const double f = binHz[k];
+            const double z = m == 1 ? erb::number (f) : 13.0 * std::atan (0.00076 * f) + 3.5 * std::atan ((f / 7500.0) * (f / 7500.0));
+            const int b = std::clamp ((int) z, 0, maxBands - 1);
+            e.binBand[k] = b;
+            e.bandBins[(size_t) b] += 1.0f;
+            e.numBands = std::max (e.numBands, b + 1);
+            // hole fill: averaged over one ERB (1.0: 1/6 octave), at least +-1 bin
+            const double half = m == 1 ? 0.5 * erb::width (f) * (double) fftSize / sr : (double) k * (std::pow (2.0, 1.0 / 12.0) - 1.0);
+            const int h = std::max (1, (int) std::lround (half));
+            e.fillLo[k] = std::max (0, (int) k - h);
+            e.fillHi[k] = std::min (numBins - 1, (int) k + h);
         }
+        for (int i = 0; i < maxBands; ++i)
+        {
+            // Johnston: tonal maskers mask less towards high frequencies, 14.5 dB + 1 dB per Bark (24 Bark = 39 ERB)
+            e.tonalOffsetDb[(size_t) i] = (float) (14.5 + (m == 1 ? 0.615 : 1.0) * i);
+            for (int j = 0; j < maxBands; ++j)
+            {
+                double pw;   // maskee i, masker j
+                if (m == 1)
+                {
+                    const double pg = std::abs (i - j) * (i > j ? 2.8 : 4.0);
+                    pw = (1.0 + pg) * std::exp (-pg);
+                }
+                else
+                {
+                    const double dz = (double) (i - j) + 0.474;
+                    pw = std::pow (10.0, (15.81 + 7.5 * dz - 17.5 * std::sqrt (1.0 + dz * dz)) / 10.0);
+                }
+                e.spread[(size_t) i][(size_t) j] = (float) pw;
+            }
+        }
+    }
 
-    // hole fill: 1/6-octave smoothing ranges (+-1/12 octave around each bin, at least +-1 bin)
+    // hole fill
     fillEnv.assign ((size_t) numCh, std::vector<float> (nb, 0.0f));
     fillRem.assign ((size_t) numCh, std::vector<float> (nb, 0.0f));
     fillPow.assign (nb, 0.0f); fillRemPow.assign (nb, 0.0f);
     fillPrefix.assign (nb + 1, 0.0); fillPrefix2.assign (nb + 1, 0.0);
-    fillLo.resize (nb); fillHi.resize (nb);
-    for (int k = 0; k < numBins; ++k)
-    {
-        const int h = std::max (1, (int) std::lround ((double) k * (std::pow (2.0, 1.0 / 12.0) - 1.0)));
-        fillLo[(size_t) k] = std::max (0, k - h);
-        fillHi[(size_t) k] = std::min (numBins - 1, k + h);
-    }
     fillSpec.assign ((size_t) fftSize * 2, 0.0f);
     redDb.assign (nb, 0.0f); fillD.assign (nb, 0.0f);
     fillPhase.assign (nb, 0);
@@ -244,7 +262,7 @@ void SpectralEngine::processFrame (const EngineParams& p)
             fillPhase[(size_t) k] = (uint16_t) (rngState >> 22);   // 0..1023
         }
         for (int c = 0; c < numCh; ++c)
-            addHoleFill (c, fill);   // reads the unmodified analysis spectrum of channel c
+            addHoleFill (c, fill, earFor (p));   // reads the unmodified analysis spectrum of channel c
     }
     else
         fillActive = false;
@@ -308,10 +326,12 @@ void SpectralEngine::computeGains (const EngineParams& p)
     // --- smoothed spectral envelope for resonance detection -------------------
     prefix[0] = 0.0f;
     for (size_t k = 0; k < nb; ++k) prefix[k + 1] = prefix[k] + magDb[k];
+    // half width: 3.2 .. 0.75 ERB (1.0: 35 .. 8 % of the frequency - the same above 500 Hz, narrower in the bass)
     const float widthFrac = 0.35f + (0.08f - 0.35f) * clamp01 (p.resSelectivity);
+    const float widthErb = (3.2f + (0.75f - 3.2f) * clamp01 (p.resSelectivity)) * (float) ((double) fftSize / sr);
     for (int k = 0; k < numBins; ++k)
     {
-        const int w = std::max (3, (int) ((float) k * widthFrac));
+        const int w = std::max (3, (int) (p.erbModel ? widthErb * (float) erb::width (binHz[(size_t) k]) : (float) k * widthFrac));
         const int a = std::max (0, k - w), b = std::min (numBins - 1, k + w);
         envDb[(size_t) k] = (prefix[(size_t) b + 1] - prefix[(size_t) a]) / (float) (b - a + 1);
     }
@@ -333,7 +353,7 @@ void SpectralEngine::computeGains (const EngineParams& p)
     const float mP2 = p.percussiveMargin * p.percussiveMargin;
     const float masking = clamp01 (p.masking);
     if (masking > 0.0f)
-        computeAudibility (mH2, mP2);
+        computeAudibility (mH2, mP2, earFor (p));
     const float persistCoef = std::exp (-hopSec / 1.5f);   // only long-standing peaks count as "stationary"
     const float atk = std::exp (-hopSec / std::max (0.001f, p.attackMs * 0.001f));
     const float rel = std::exp (-hopSec / std::max (0.005f, p.releaseMs * 0.001f));
@@ -421,10 +441,10 @@ void SpectralEngine::computeGains (const EngineParams& p)
     std::copy (magDb.begin(), magDb.end(), prevMagDb.begin());
 }
 
-void SpectralEngine::addHoleFill (int c, float amount)
+void SpectralEngine::addHoleFill (int c, float amount, const EarModel& e)
 {
     // Per bin k of channel c (X = analysis spectrum, g = reduction gain without the brightness shelf):
-    //   P  = |X|^2 and R = (1 - g)^2 |X|^2 (removed power), both averaged over 1/6 octave,
+    //   P  = |X|^2 and R = (1 - g)^2 |X|^2 (removed power), both averaged over 1 ERB (1.0 model: 1/6 octave),
     //   Pt, Rt = the same, smoothed over time (one pole, holeFillSmoothMs): steady, no gurgle of its own
     //   A  = amount * min ((1 - g) * sqrt (Pt), cap * sqrt (min (Rt, 4 R)))
     // (1 - g) keeps the fill out of bins that are not reduced; the cap (-12 dB of the removed energy) makes sure
@@ -456,7 +476,7 @@ void SpectralEngine::addHoleFill (int c, float amount)
     std::fill (F.begin(), F.end(), 0.0f);
     for (size_t k = 1; k + 1 < nb; ++k)   // DC and Nyquist stay empty (real bins)
     {
-        const int lo = fillLo[k], hi = fillHi[k];
+        const int lo = e.fillLo[k], hi = e.fillHi[k];
         const double inv = 1.0 / (double) (hi - lo + 1);
         const float pf = (float) std::max (0.0, (fillPrefix[(size_t) hi + 1]  - fillPrefix[(size_t) lo])  * inv);
         const float rf = (float) std::max (0.0, (fillPrefix2[(size_t) hi + 1] - fillPrefix2[(size_t) lo]) * inv);
@@ -483,7 +503,7 @@ void SpectralEngine::addHoleFill (int c, float amount)
         o[(size_t) ((fifoPos + n) % fftSize)] += F[(size_t) n] * fillWin[(size_t) n];
 }
 
-void SpectralEngine::computeAudibility (float mH2, float mP2)
+void SpectralEngine::computeAudibility (float mH2, float mP2, const EarModel& e)
 {
     // Split every bin into wanted (harmonic + percussive) and artifact power with the same HPSS
     // masks the reduction uses, then build the masking threshold of the wanted signal.
@@ -495,20 +515,20 @@ void SpectralEngine::computeAudibility (float mH2, float mP2)
         const float mh = H2 / (H2 + mH2 * P2 + 1e-20f);
         const float mp = P2 / (P2 + mP2 * H2 + 1e-20f);
         const double pw = (double) mag[k] * mag[k];
-        wanted[(size_t) binBand[k]] += pw * (mh + mp);
-        tonal[(size_t) binBand[k]]  += pw * mh;
+        wanted[(size_t) e.binBand[k]] += pw * (mh + mp);
+        tonal[(size_t) e.binBand[k]]  += pw * mh;
     }
 
     std::array<float, maxBands> thrPerBin {};
-    for (int i = 0; i < numBands; ++i)
+    for (int i = 0; i < e.numBands; ++i)
     {
         double c = 0.0;   // spread excitation at band i
-        for (int j = 0; j < numBands; ++j)
-            c += wanted[(size_t) j] * spread[(size_t) i][(size_t) j];
-        // Johnston offset: tonal maskers mask less (14.5 + z dB) than noise-like maskers (5.5 dB)
+        for (int j = 0; j < e.numBands; ++j)
+            c += wanted[(size_t) j] * e.spread[(size_t) i][(size_t) j];
+        // Johnston offset: tonal maskers mask less than noise-like maskers (5.5 dB)
         const double alpha = wanted[(size_t) i] > 0.0 ? std::clamp (tonal[(size_t) i] / wanted[(size_t) i], 0.0, 1.0) : 0.0;
-        const double offsetDb = alpha * (14.5 + (double) i) + (1.0 - alpha) * 5.5;
-        thrPerBin[(size_t) i] = (float) (c * std::pow (10.0, -offsetDb / 10.0) / std::max (1.0f, bandBins[(size_t) i]));
+        const double offsetDb = alpha * (double) e.tonalOffsetDb[(size_t) i] + (1.0 - alpha) * 5.5;
+        thrPerBin[(size_t) i] = (float) (c * std::pow (10.0, -offsetDb / 10.0) / std::max (1.0f, e.bandBins[(size_t) i]));
     }
 
     for (size_t k = 0; k < nb; ++k)
@@ -517,7 +537,7 @@ void SpectralEngine::computeAudibility (float mH2, float mP2)
         const float mh = H2 / (H2 + mH2 * P2 + 1e-20f);
         const float mp = P2 / (P2 + mP2 * H2 + 1e-20f);
         const float artPow = mag[k] * mag[k] * clamp01 (1.0f - mh - mp);
-        const float ratioDb = 10.0f * std::log10 ((artPow + 1e-24f) / (thrPerBin[(size_t) binBand[k]] + 1e-24f));
+        const float ratioDb = 10.0f * std::log10 ((artPow + 1e-24f) / (thrPerBin[(size_t) e.binBand[k]] + 1e-24f));
         audible[k] = smoothstep (-6.0f, 6.0f, ratioDb);   // masked below -6 dB, fully audible above +6 dB
     }
 }

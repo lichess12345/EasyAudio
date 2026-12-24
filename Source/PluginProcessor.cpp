@@ -167,7 +167,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
         const String bn = sName[b];
         p.push_back (std::make_unique<AudioParameterBool> (ParameterID { ParamID::sp (b, "DynOn"), 1 }, bn + " Dynamics On", false));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynDir"), 1 }, bn + " Dynamics Direction",
-                     StringArray { "Downward", "Upward", "Dual" }, 0));
+                     StringArray { "Downward", "Upward", "Dual", "Expand" }, 0));
         p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::sp (b, "DynSpeed"), 1 }, bn + " Dynamics Speed",
                      StringArray { "Slow", "Medium", "Fast" }, 1));
         add (ParamID::sp (b, "DynThr"),   bn + " Threshold", { -60.0f, 0.0f, 0.1f }, -18.0f, db);
@@ -215,6 +215,25 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
     add (ParamID::monoHzLive, "Mono Freq (LIVE)", { 20.0f, 300.0f, 1.0f, 0.5f }, 60.0f, hz);
     p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::monoSlopeLive, 1 }, "Mono Slope (LIVE)",
                  StringArray { "12 dB/oct", "24 dB/oct", "48 dB/oct" }, 0));
+    // appended (Lite 1.1): harmonic EQ. The amounts are Low / Mid / High Harm in both modes. New instances start with the harmonic
+    // EQ; states saved before 1.1 have no enhMode and are loaded as "Classic" (upgradeState).
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::enhMode, 1 }, "Harmonics Mode", StringArray { "Classic", "Harmonic EQ" }, 1));
+    add (ParamID::eqHarmLowHz,  "Harm EQ Low Freq",  { 60.0f, 500.0f, 1.0f, 0.5f }, 200.0f, hz);
+    add (ParamID::eqHarmMidHz,  "Harm EQ Mid Freq",  { 300.0f, 6000.0f, 1.0f, 0.4f }, 900.0f, hz);
+    add (ParamID::eqHarmHighHz, "Harm EQ High Freq", { 2000.0f, 14000.0f, 1.0f, 0.5f }, 4000.0f, hz);
+    add (ParamID::eqHarmColor,  "Harm EQ Color", { 0.0f, 1.0f, 0.01f }, 0.35f, pct);
+    // hearing model of CLEAN (masking, resonance search, hole fill). No control in the window; older states load as "Bark" (upgradeState).
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { ParamID::earModel, 1 }, "Hearing Model", StringArray { "Bark (1.0)", "ERB" }, 1));
+    // appended (Lite 1.1): dynamics range and the shape of PUNCH. Defaults = the 1.0 sound.
+    for (int b = 0; b < 3; ++b)
+    {
+        const String bn = sName[b];
+        add (ParamID::sp (b, "DynRange"), bn + " Range", { 1.0f, 24.0f, 0.1f }, 24.0f,
+             [] (float v, int) { return v > 23.95f ? String ("Full") : String (v, 1) + " dB"; });
+        add (ParamID::sp (b, "TrFocus"), bn + " Punch Focus", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
+        add (ParamID::sp (b, "TrLen"),   bn + " Punch Length", { 3.0f, 100.0f, 0.1f, 0.4f }, 15.0f, ms);
+        add (ParamID::sp (b, "TrSoft"),  bn + " Punch Soft", { 0.0f, 1.0f, 0.01f }, 0.0f, pct);
+    }
     return { p.begin(), p.end() };
 }
 
@@ -296,6 +315,7 @@ clarity::EngineParams ClarityAudioProcessor::currentParams() const
     p.rangeDb = v (ParamID::range);
     p.masking = v (ParamID::masking);
     p.holeFill = v (ParamID::holeFill);
+    p.erbModel = v (ParamID::earModel) > 0.5f;
     p.mix = v (ParamID::mix);
     p.outputDb = v (ParamID::output);
     p.delta = v (ParamID::delta) > 0.5f;
@@ -316,6 +336,9 @@ clarity::EnhanceParams ClarityAudioProcessor::currentEnhance() const
     e.subFreq = (float) (440.0 * std::pow (2.0, (28 + (int) v (ParamID::subNote) - 69) / 12.0));
     e.lowHarm = v (ParamID::lowHarm); e.midHarm = v (ParamID::midHarm); e.highHarm = v (ParamID::highHarm);
     e.air = v (ParamID::air);
+    e.harmonicEq = v (ParamID::enhMode) > 0.5f;
+    e.eqLowHz = v (ParamID::eqHarmLowHz); e.eqMidHz = v (ParamID::eqHarmMidHz); e.eqHighHz = v (ParamID::eqHarmHighHz);
+    e.eqColor = v (ParamID::eqHarmColor);
     // regeneration starts where the air band sits (kept inside the range where it makes sense)
     static constexpr float airHzTab[6] = { 2500.0f, 5000.0f, 10000.0f, 15000.0f, 20000.0f, 40000.0f };
     e.airFreq = juce::jlimit (6000.0f, 16000.0f, airHzTab[juce::jlimit (0, 5, (int) v (ParamID::airBandHz))]);
@@ -371,6 +394,8 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
         sb.dynAutoAtt = v (ParamID::sp (b, "DynAutoAtt")) > 0.5f; sb.dynAutoRel = v (ParamID::sp (b, "DynAutoRel")) > 0.5f;
         sb.dynUpRatio = v (ParamID::sp (b, "DynUpRatio"));
         sb.dynFloorDb = v (ParamID::sp (b, "DynFloor"));
+        sb.dynRangeDb = v (ParamID::sp (b, "DynRange"));
+        sb.trFocus = v (ParamID::sp (b, "TrFocus")); sb.trLengthMs = v (ParamID::sp (b, "TrLen")); sb.trSoft = v (ParamID::sp (b, "TrSoft"));
         sb.harm = juce::roundToInt (v (ParamID::sp (b, "Harm")));
         sb.asym = sb.harm != 0;
         sb.trAttack = v (ParamID::sp (b, "TrAtk")); sb.trSustain = v (ParamID::sp (b, "TrSus"));
@@ -794,11 +819,25 @@ bool ClarityAudioProcessor::saveUserPreset (const juce::String& name)
     return true;
 }
 
+// States and presets saved before Lite 1.1 keep the exciter and the hearing model they were made with
+static void upgradeState (juce::ValueTree& tree)
+{
+    for (auto* id : { ParamID::enhMode, ParamID::earModel })
+    {
+        if (tree.getChildWithProperty ("id", id).isValid()) continue;
+        juce::ValueTree prm ("PARAM");
+        prm.setProperty ("id", id, nullptr);
+        prm.setProperty ("value", 0.0f, nullptr);
+        tree.appendChild (prm, nullptr);
+    }
+}
+
 bool ClarityAudioProcessor::loadUserPreset (const juce::String& name)
 {
     auto xml = juce::XmlDocument::parse (userPresetDir().getChildFile (safePresetName (name) + ".clxpreset"));
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType())) return false;
     auto tree = juce::ValueTree::fromXml (*xml);
+    upgradeState (tree);
     // keep the window size and the global bypass of the running instance
     if (apvts.state.hasProperty ("uiWidth")) tree.setProperty ("uiWidth", apvts.state.getProperty ("uiWidth"), nullptr);
     const float byp = apvts.getRawParameterValue (ParamID::bypass)->load();
@@ -839,6 +878,7 @@ void ClarityAudioProcessor::setStateInformation (const void* data, int sizeInByt
         if (xml->hasTagName (apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml (*xml);
+            upgradeState (tree);
             currentPreset = (int) tree.getProperty ("preset", 0);
             currentUserPreset = tree.getProperty ("userPreset", "").toString();
             apvts.replaceState (tree);

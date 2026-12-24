@@ -245,15 +245,17 @@ private:
     void setChoice (const juce::String& id, int index);
     int choice (int band, const char* what) const;
 
-    // Rarely used settings: band split (clicked on a band's range) or the saturation details of one band ("...")
+    // Rarely used settings: band split (clicked on a band's range), the saturation details or the punch shape of one band ("...")
     struct Popup : public juce::Component
     {
         explicit Popup (ClarityAudioProcessor& p) : proc (p) {}
-        void open (int saturationBand, juce::Point<int> anchor);   // -1 = band split
+        enum Kind { split, saturation, punch };
+        void open (Kind, int band, juce::Point<int> anchor);
         void paint (juce::Graphics&) override;
         void mouseDown (const juce::MouseEvent& e) override { if (! box.contains (e.getPosition())) setVisible (false); }
         ClarityAudioProcessor& proc;
-        int band = -1;
+        Kind kind = split;
+        int band = 0;
         std::array<K, 5> rows;
         juce::Rectangle<int> box, curveArea;
     };
@@ -261,9 +263,9 @@ private:
     ClarityAudioProcessor& proc;
     struct Col
     {
-        K ms, ts, trAtk, trSus, thr, ratio, upRatio, floor, att, rel, drive, out;
-        juce::TextButton range, dynOn { "DYNAMICS" }, satOn { "SATURATION" }, expert { "EXPERT" }, autoAtt { "AUTO" }, autoRel { "AUTO" }, details { "..." };
-        std::array<juce::TextButton, 3> dir { juce::TextButton { "DOWN" }, juce::TextButton { "UP" }, juce::TextButton { "DUAL" } };
+        K ms, ts, trAtk, trSus, thr, ratio, dynRange, upRatio, floor, att, rel, drive, out;
+        juce::TextButton range, dynOn { "DYNAMICS" }, satOn { "SATURATION" }, expert { "EXPERT" }, autoAtt { "AUTO" }, autoRel { "AUTO" }, details { "..." }, punchMore { "..." };
+        std::array<juce::TextButton, 4> dir { juce::TextButton { "DOWN" }, juce::TextButton { "UP" }, juce::TextButton { "DUAL" }, juce::TextButton { "EXPAND" } };
         std::array<juce::TextButton, 3> speed { juce::TextButton { "SLOW" }, juce::TextButton { "MEDIUM" }, juce::TextButton { "FAST" } };
         std::array<juce::TextButton, 3> harm { juce::TextButton { "ODD" }, juce::TextButton { "EVEN" }, juce::TextButton { "BOTH" } };
         std::unique_ptr<BA> dynOnAtt, satOnAtt, autoAttAtt, autoRelAtt;
@@ -307,6 +309,7 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
     };
     void setupKnob (Knob&, const char* id, const juce::String& name);
+    void layoutResynth();
     void setupBar (Bar&, const char* id, const juce::String& name);
     void refreshPresetLabel();
 
@@ -337,11 +340,14 @@ private:
     juce::TextButton cleanTgl, enhanceTgl, motionTgl, satTgl;   // power dots on the tabs / in the RESYNTH title
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>, 4> blockAtt;
     void updateSectionStates();
-    std::array<int, 5> lastStates { -1, -1, -1, -1, -1 };   // clean, resynth, motion, shaper, live
+    std::array<int, 6> lastStates { -1, -1, -1, -1, -1, -1 };   // clean, resynth, motion, shaper, live, harmonic EQ
+    juce::TextButton modeClassic { "CLASSIC" }, modeHarmEq { "HARMONIC EQ" };   // RESYNTH title line
+    bool harmonicEq() const { return lastStates[5] == 1; }
 
     Knob strength;
     Bar detail, attack, release, bright;
-    Knob eSub, eSubFreq, eLow, eMid, eHigh, eAir, eAirBand, eAirBandHz;
+    Knob eSub, eSubFreq, eLow, eMid, eHigh, eAir, eAirBand, eAirBandHz, eColor;
+    std::array<Bar, 3> eqHz;                   // harmonic EQ: frequencies under LOW / MID / HIGH
     Bar harmonic, percussive, knee, transient, resDepth, resSel, resThr, range, mix, masking, holeFill, output, input;   // holeFill: 1.0.3
     juce::TextButton linkBtn { "LINK" }, autoGainBtn { "AUTO GAIN" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkAtt, autoGainAtt;

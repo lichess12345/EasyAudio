@@ -1,4 +1,5 @@
 #include "Analyzer.h"
+#include "Erb.h"
 #include <algorithm>
 #include <cmath>
 
@@ -106,8 +107,10 @@ bool SpectrumComputer::update (const AnalyzerCapture& cap, int source, const Spe
     {
         const float f = pointHz[i];
         float p;
-        const float klo = (f / halfBand) / binHz, khi = (f * halfBand) / binHz;
-        if (s.smoothOct > 0.0f && khi - klo >= 1.0f)
+        const bool ear = s.smoothOct < 0.0f;
+        const float he = 0.5f * (float) erb::width (f);
+        const float klo = (ear ? std::max (0.0f, f - he) : f / halfBand) / binHz, khi = (ear ? f + he : f * halfBand) / binHz;
+        if (s.smoothOct != 0.0f && khi - klo >= 1.0f)
         {
             const int a = std::clamp ((int) std::floor (klo), 0, nb - 1);
             const int b = std::clamp ((int) std::ceil (khi), a, nb - 1);

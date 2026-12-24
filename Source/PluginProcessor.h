@@ -73,6 +73,13 @@ namespace ParamID
     inline constexpr const char* abMatch    = "abMatch";
     // added in EasyAudio 1.0.3: CLEAN hole fill (matched noise into strongly reduced bins), default 0 = bit-exact 1.0.2 sound
     inline constexpr const char* holeFill   = "cleanHoleFill";
+    // added in Lite 1.1: harmonic EQ (enhMode 0 = classic exciter, 1 = harmonic EQ). States without enhMode load as classic.
+    inline constexpr const char* enhMode    = "enhMode";
+    inline constexpr const char* earModel   = "earModel";       // 0 = 1.0 (Bark / octaves), 1 = ERB
+    inline constexpr const char* eqHarmLowHz  = "harmLowHz";
+    inline constexpr const char* eqHarmMidHz  = "harmMidHz";
+    inline constexpr const char* eqHarmHighHz = "harmHighHz";
+    inline constexpr const char* eqHarmColor  = "harmColor";
     inline constexpr const char* airBand    = "airBandGain";
     inline constexpr const char* airBandHz  = "airBandFreq";
     // Mid/Side EQ: ch 0 = mid, 1 = side; what = HpOn, LowCut, BellOn, BellFreq, BellGain, BellQ, LpOn, HighCut

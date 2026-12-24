@@ -51,12 +51,14 @@ struct ShapeBand
     // 1.5 hub (MATRIX view). All neutral = exactly the 1.4 band.
     // Dynamics: the compressor core of mmCompressor, linked stereo, before the saturation.
     bool  dynOn = false;
-    int   dynDir = 0;          // mmc::Direction: 0 down, 1 up, 2 dual
+    int   dynDir = 0;          // mmc::Direction: 0 down, 1 up, 2 dual; 3 = expand (loud parts louder, Lite 1.1)
     int   dynSpeed = 1;        // DynSpeed: slow, medium, fast (used by the AUTO times)
     float dynThrDb = -18.0f;
     float dynRatio = 2.0f;
     float dynFloorDb = -60.0f; // 1.5.2: upward floor - the lift fades out over 12 dB below it
     float dynUpRatio = 2.0f;   // 1.5.1: ratio of the upward branch in DUAL (down and up set separately)
+    static constexpr float rangeFull = 24.0f, expandMaxDb = 12.0f;
+    float dynRangeDb = rangeFull;   // Lite 1.1: largest gain change; rangeFull = no limit (EXPAND: expandMaxDb)
     float dynAttMs = 10.0f;
     float dynRelMs = 120.0f;
     bool  dynAutoAtt = false;  // 1.5.1: attack follows the material (fast on sharp onsets, slow on sustained sounds)
@@ -66,6 +68,7 @@ struct ShapeBand
     int   harm = 0;
     // Transient shaper per band (1.5, replaces the 1.4 full-band shaper): -1..1 each
     float trAttack = 0.0f, trSustain = 0.0f;
+    float trFocus = 0.0f, trLengthMs = 15.0f, trSoft = 0.0f;   // Lite 1.1: TransientCore::setShape
     // Matrix (Panomatrix style): only the band's delta (processed - dry) is weighted.
     float msBias = 0.0f;       // -1 side only .. 0 L/R .. +1 mid only
     float tsBias = 0.0f;       // -1 sustain only .. 0 full .. +1 transient only
@@ -117,6 +120,8 @@ public:
     float getDynAttackMs (int band) const noexcept { return dynAttNow[(size_t) band].load (std::memory_order_relaxed); }
     float getDynReleaseMs (int band) const noexcept { return dynRelNow[(size_t) band].load (std::memory_order_relaxed); }
     static float curve (Curve c, float x) noexcept;
+    // EXPAND: gain (dB, >= 0) above the threshold, slope 'ratio', levelling out at rangeDb
+    static float expandGainDb (float inputDb, float thresholdDb, float ratio, float kneeDb, float rangeDb) noexcept;
 
 private:
     struct BandState

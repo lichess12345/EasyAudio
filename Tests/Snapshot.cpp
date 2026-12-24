@@ -215,6 +215,20 @@ static int procTest()
         std::printf ("user preset save/load/delete: saved %d loaded %d sideVol %.1f on %.0f listed %d name %d host-restore %d factory %d delete %d %s\n",
                      saved, loaded, sv, on, listed, named, restored, fac, del, ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
     }
+    {   // Lite 1.1: a state saved by 1.0 keeps the old exciter and hearing model, a state of 1.1 keeps its own
+        ClarityAudioProcessor p; setP (p, ParamID::lowHarm, 0.4f);
+        juce::MemoryBlock mb; p.getStateInformation (mb);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        int removed = 0;
+        for (auto* id : { ParamID::enhMode, ParamID::earModel })
+            if (auto* c = xml->getChildByAttribute ("id", id)) { xml->removeChildElement (c, true); ++removed; }
+        juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        ClarityAudioProcessor q, r; q.setStateInformation (old.getData(), (int) old.getSize()); r.setStateInformation (mb.getData(), (int) mb.getSize());
+        auto val = [] (ClarityAudioProcessor& x, const char* id) { return x.apvts.getRawParameterValue (id)->load(); };
+        const bool ok = removed == 2 && val (q, ParamID::enhMode) < 0.5f && val (q, ParamID::earModel) < 0.5f && std::abs (val (q, ParamID::lowHarm) - 0.4f) < 0.001f
+                        && val (r, ParamID::enhMode) > 0.5f && val (r, ParamID::earModel) > 0.5f;
+        std::printf ("state of 1.0 -> Classic + Bark, state of 1.1 -> Harmonic EQ + ERB %s\n", ok ? "OK" : "FAIL"); fails += ok ? 0 : 1;
+    }
     {   // LIVE mode: low latency, still exact bypass, flat when neutral, EQ / air / shaper still work
         auto live = [&] (ClarityAudioProcessor& p) { setP (p, ParamID::liveMode, 1); p.prepareToPlay (sr, bs); };
         auto neutral = [&] (ClarityAudioProcessor& p) { setP (p, ParamID::strength, 0); setP (p, ParamID::resDepth, 0); setP (p, ParamID::knee, 0); setP (p, ParamID::autoGain, 0); };
@@ -396,6 +410,9 @@ int main (int argc, char** argv)
         ClarityAudioProcessor proc; const double sr = 48000; const int bs = 480;
         proc.setPlayConfigDetails (2, 2, sr, bs); proc.prepareToPlay (sr, bs);
         if (argc > 3) proc.setCurrentProgram (juce::String (argv[3]).getIntValue());
+        for (int i = 4; i < argc; ++i)   // parameterID=value
+            if (const auto kv = juce::StringArray::fromTokens (argv[i], "=", ""); kv.size() == 2)
+                if (auto* prm = proc.apvts.getParameter (kv[0])) prm->setValueNotifyingHost (prm->convertTo0to1 (kv[1].getFloatValue()));
         juce::AudioBuffer<float> buf (2, bs); juce::MidiBuffer midi; std::mt19937 rng (5); std::normal_distribution<float> nd (0, 1);
         juce::FileOutputStream os (juce::File::getCurrentWorkingDirectory().getChildFile (argv[2])); os.setPosition (0); os.truncate();
         for (int b = 0; b < (int) (6 * sr / bs); ++b)

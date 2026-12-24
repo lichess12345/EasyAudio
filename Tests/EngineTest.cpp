@@ -136,7 +136,8 @@ int main()
     }
 
     // 4) Masking: artifacts next to a loud tone are masked (left alone), the same artifacts in an
-    //    empty region stay audible (still reduced); masking 0 changes nothing (default, bit-identical)
+    //    empty region stay audible (still reduced); masking 0 changes nothing (default, bit-identical). Both hearing models.
+    for (const bool erb : { false, true })
     {
         std::vector<float> m (N);
         std::mt19937 r2 (7);
@@ -158,7 +159,7 @@ int main()
         auto measure = [&] (float maskAmt, float& nearTone, float& farAway, std::vector<float>* outL)
         {
             SpectralEngine e; e.prepare (sr, 512, 2);
-            EngineParams p; p.strength = 2.0f; p.detail = 0.8f; p.resDepth = 0.0f; p.nodeAmt = { 0.0f, 0.0f, 0.0f, 0.0f }; p.masking = maskAmt;
+            EngineParams p; p.strength = 2.0f; p.detail = 0.8f; p.resDepth = 0.0f; p.nodeAmt = { 0.0f, 0.0f, 0.0f, 0.0f }; p.masking = maskAmt; p.erbModel = erb;
             auto L = m, R = m;
             const int block = 480; double sumNear = 0, sumFar = 0; int frames = 0;
             for (size_t pos = 0; pos < L.size(); pos += block)
@@ -181,12 +182,12 @@ int main()
         measure (0.0f, n0, f0, &outZero);
         {   // masking 0 must equal the engine without the masking code path (default params)
             SpectralEngine e; e.prepare (sr, 512, 2);
-            EngineParams p; p.strength = 2.0f; p.detail = 0.8f; p.resDepth = 0.0f; p.nodeAmt = { 0.0f, 0.0f, 0.0f, 0.0f };
+            EngineParams p; p.strength = 2.0f; p.detail = 0.8f; p.resDepth = 0.0f; p.nodeAmt = { 0.0f, 0.0f, 0.0f, 0.0f }; p.erbModel = erb;
             auto L = m, R = m; run (e, L, R, p); outDefault = L;
         }
         measure (1.0f, n1, f1, nullptr);
-        std::printf ("[4] masking: reduction next to the tone %.1f -> %.1f dB, in the empty region %.1f -> %.1f dB  %s\n",
-                     n0, n1, f0, f1, (n0 > 2.0f && n1 < 0.5f * n0 && f1 > 0.7f * f0 && f0 > 2.0f && outDefault == outZero) ? "OK" : "FAIL");
+        std::printf ("[4] masking (%s): reduction next to the tone %.1f -> %.1f dB, in the empty region %.1f -> %.1f dB  %s\n",
+                     erb ? "ERB" : "Bark", n0, n1, f0, f1, (n0 > 2.0f && n1 < 0.5f * n0 && f1 > 0.7f * f0 && f0 > 2.0f && outDefault == outZero) ? "OK" : "FAIL");
         fails += (n0 > 2.0f && n1 < 0.5f * n0 && f1 > 0.7f * f0 && f0 > 2.0f && outDefault == outZero) ? 0 : 1;
     }
     // 5) Diagnosis: reduction per frequency band on an AI-like master: chord with overtones, drum hits,
