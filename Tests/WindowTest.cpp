@@ -82,6 +82,11 @@ int windowTest()
     dynamic_cast<juce::Button*> (find ("updateSound"))->triggerClick(); wait();
     check ("update button switches to the current sound", value ("enhMode") > 0.5f && value ("earModel") > 0.5f && ! find ("updateSound")->isVisible());
 
+    applySettings (proc, { "liveMode=1" }); wait(); wait();
+    check ("LIVE prepares the plugin again", proc.isLivePrepared());
+    applySettings (proc, { "liveMode=0" }); wait(); wait();
+    check ("and back", ! proc.isLivePrepared());
+
     auto* in = slider (ParamID::input);
     in->onDragStart(); in->setValue (6.0, juce::sendNotificationSync); in->onDragEnd();
     check ("LINK: user moves In +6, Out goes to -6", std::abs (value (ParamID::output) + 6.0f) < 0.01f);

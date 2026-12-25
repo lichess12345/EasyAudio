@@ -47,7 +47,7 @@ int procTest()
         is (typed (ParamID::sp (0, "DynFloorGap"), "T -20 dB"), 20.0f); is (typed (ParamID::sp (0, "DynRange"), "Full"), 24.0f);
         std::printf ("typed values: %d wrong %s\n", wrong, wrong == 0 ? "ok" : "FAIL"); fails += wrong != 0;
     }
-    {   // no memory from the heap on the audio thread, settled and while controls move
+    {   // no memory from the heap on the audio thread, from the first block on and while controls move
         int worst = 0;
         for (int preset : { 0, 1, 5, 8 })
         {
@@ -61,7 +61,7 @@ int procTest()
                 for (int c = 0; c < 2; ++c) for (int i = 0; i < bs; ++i) buf.setSample (c, i, 0.2f * (float) std::sin (0.03 * (b * bs + i)));
                 bell->store (0.1f * (float) (b % 90)); phase->store ((float) (b / 25 % 4));   // the EQ is redesigned all the time
                 heapCount = 0; watchHeap = true; proc.processBlock (buf, midi); watchHeap = false;
-                if (b >= 50) worst = std::max (worst, heapCount);
+                worst = std::max (worst, heapCount);   // from the very first block on
             }
         }
         std::printf ("memory taken per block: %d times %s\n", worst, worst == 0 ? "ok" : "FAIL"); fails += worst != 0;

@@ -29,6 +29,14 @@ String decimals (float v, int places)   // never "-0.0"
     return String (std::abs (v) < 0.5f * std::pow (10.0f, (float) -places) ? 0.0f : v, places);
 }
 
+// On / off, reported to the host as exactly 1 or 0. JUCE's own class keeps what the host sent, for example 0.2 for "off",
+// and that is not the same value any more after a project was loaded.
+struct Switch : juce::AudioParameterBool
+{
+    using juce::AudioParameterBool::AudioParameterBool;
+    float getValue() const override { return get() ? 1.0f : 0.0f; }
+};
+
 // -1..1 with a word for each side, "L 30" / "R 30" or "Side 40 %" / "Mid only". A plain number works too: -30.
 float sided (const String& text, const char* middle, const char* positive, const char* negative)
 {
@@ -63,7 +71,7 @@ APVTS::ParameterLayout ClarityAudioProcessor::createLayout()
 
     auto addSwitch = [&] (const String& id, const String& name, bool def)
     {
-        p.push_back (std::make_unique<AudioParameterBool> (ParameterID { id, 1 }, name, def));
+        p.push_back (std::make_unique<Switch> (ParameterID { id, 1 }, name, def));
     };
     auto addChoice = [&] (const String& id, const String& name, const StringArray& choices, int def)
     {

@@ -94,6 +94,7 @@ jobs:
           "$(bin ClarityStereoTest)"
           "$(bin ClarityTransientTest)"
           xvfb-run -a "$(bin ClaritySnapshot)" --proctest
+          xvfb-run -a "$(bin ClaritySnapshot)" --fuzztest 1 24
           xvfb-run -a "$(bin ClaritySnapshot)" --windowtest
 
   # ---------------------------------------------------------------------------
@@ -164,6 +165,7 @@ jobs:
           build/ClarityEngineTest_artefacts/Release/ClarityEngineTest.exe
           build/ClarityStereoTest_artefacts/Release/ClarityStereoTest.exe
           build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe --proctest
+          build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe --fuzztest 2 12
           for preset in 0 7; do build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe --bench $preset; done
 
       - uses: actions/upload-artifact@v6
@@ -171,6 +173,25 @@ jobs:
         with:
           name: Windows-Benchmark
           path: build/ClaritySnapshot_artefacts/Release/ClaritySnapshot.exe
+
+      # Independent check of the VST3: state, automation, threads, random settings (level 10 = everything)
+      - name: Check with pluginval
+        shell: bash
+        env:
+          PLUGINVAL: v1.0.4
+        run: |
+          set -euo pipefail
+          VST3="build/${CMAKE_TARGET}_artefacts/Release/VST3/${PRODUCT_NAME}.vst3"
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL}/pluginval_${{ matrix.platform }}.zip"
+          mkdir -p pluginval && cd pluginval
+          if [[ "${{ runner.os }}" == "Windows" ]]; then 7z x -y ../pluginval.zip > /dev/null; else unzip -q ../pluginval.zip; fi
+          cd ..
+          ARGS=(--strictness-level 10 --validate-in-process --timeout-ms 600000 --validate "$PWD/$VST3")
+          case "${{ runner.os }}" in
+            Windows) pluginval/pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 600000 --validate "$(cygpath -w "$PWD/$VST3")" ;;
+            macOS)   pluginval/pluginval.app/Contents/MacOS/pluginval "${ARGS[@]}" ;;
+            Linux)   xvfb-run -a pluginval/pluginval "${ARGS[@]}" ;;
+          esac
 
       - name: Package
         id: pkg

@@ -1,6 +1,7 @@
 // ClaritySnapshot, the developer tool: draws the window to a PNG and runs tests and measurements.
 //   <file.png> [preset] [buttonIDs] [width] [parameterID=value ...]   picture of the window with live audio
 //   --proctest / --windowtest                                        self-tests (ProcessorTest.cpp, WindowTest.cpp)
+//   --fuzztest [seed] [rounds]                                       random settings, sample rates and block sizes
 //   --bench [preset] [parameterID=value ...]                         CPU load
 //   --dump <file> [preset] [parameterID=value ...]                   raw output, to compare two versions bit by bit
 //   --params                                                         list of all parameters (used by the manual)
@@ -23,6 +24,44 @@ juce::Component* findComponent (juce::Component* c, const juce::String& id)
     if (c->getComponentID() == id || c->getName() == id) return c;
     for (auto* child : c->getChildren()) if (auto* found = findComponent (child, id)) return found;
     return nullptr;
+}
+
+// Random values for all parameters while the format changes: every sample rate, mono and stereo, blocks of any size. Finds values
+// that are not finite, writes outside of a buffer (build with -fsanitize=address) and settings that nobody would try.
+static int fuzzTest (int seed, int rounds)
+{
+    juce::Random random (seed);
+    int bad = 0;
+    for (int round = 0; round < rounds; ++round)
+    {
+        static constexpr double rates[] { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 };
+        const double sr = rates[round % 6];
+        const int channels = round % 4 == 3 ? 1 : 2, largest = 1 << random.nextInt ({ 5, 12 });
+        ClarityAudioProcessor p;
+        p.setPlayConfigDetails (channels, channels, sr, largest);
+        p.prepareToPlay (sr, largest);
+        juce::MidiBuffer midi;
+        juce::String last;
+        double t = 0.0;
+        for (int b = 0; b < 120; ++b)
+        {
+            for (auto* prm : p.getParameters())
+                if (b == 0 || random.nextInt (60) == 0) prm->setValueNotifyingHost (random.nextInt (4) == 0 ? (float) random.nextInt (2) : random.nextFloat());
+            if (b % 20 == 7) p.setCurrentProgram (random.nextInt (p.getNumPrograms()));
+            if (p.isLivePrepared() != (p.apvts.getRawParameterValue (ParamID::liveMode)->load() > 0.5f)) p.prepareToPlay (sr, largest);
+            const int n = random.nextInt (8) == 0 ? random.nextInt (3) : 1 + random.nextInt (largest);
+            juce::AudioBuffer<float> buf (channels, n);
+            for (int i = 0; i < n; ++i, t += 1.0 / sr)
+                for (int c = 0; c < channels; ++c)
+                    buf.setSample (c, i, b % 30 > 25 ? 0.0f : (float) (0.5 * std::sin (6.2831853 * 110.0 * (c + 1) * t)) + 0.4f * (random.nextFloat() - 0.5f));
+            p.processBlock (buf, midi);
+            for (int c = 0; c < channels; ++c)
+                for (int i = 0; i < n; ++i)
+                    if (! std::isfinite (buf.getSample (c, i))) { std::printf ("round %d, block %d: value is not finite\n", round, b); ++bad; i = n; }
+        }
+    }
+    std::printf ("%s (%d rounds)\n", bad == 0 ? "FUZZ TEST PASSED" : "FUZZ TEST FAILED", rounds);
+    return bad;
 }
 
 // Every slider and switch is moved once while a low sound plays. Whatever appears above 9 kHz is a click; a level that
@@ -89,6 +128,8 @@ int main (int argc, char** argv)
         juce::StringArray extra; for (int i = 4; i < argc; ++i) extra.add (argv[i]);
         return sliderTest (argc > 3 ? std::atoi (argv[2]) : 0, argc > 3 ? std::max (1, std::atoi (argv[3])) : 1, extra);
     }
+    if (argc > 1 && juce::String (argv[1]) == "--fuzztest")     // [seed] [rounds]
+        return fuzzTest (argc > 2 ? juce::String (argv[2]).getIntValue() : 1, argc > 3 ? juce::String (argv[3]).getIntValue() : 24);
     if (argc > 1 && juce::String (argv[1]) == "--proctest") return procTest();
     if (argc > 1 && juce::String (argv[1]) == "--params")   // TSV for the manual: name, range, default, unit text
     {

@@ -12,6 +12,8 @@
 
 **Under the hood**
 - Moving a point of the EQ takes no memory from the heap and redesigns only the channel that changed.
+- No heap memory on the audio thread from the very first block on (before: one small allocation in the first block), and no system messages from it when LIVE is switched.
+- Switches report exactly on or off to the DAW after loading a project; every build is checked with pluginval at its highest level.
 - New test for the EQ: response, pre-ringing, dynamics and latency in every phase mode.
 
 **Older projects** keep the linear-phase EQ and sound the same as before.

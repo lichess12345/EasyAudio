@@ -22,7 +22,7 @@ struct Preset
 };
 
 class ClarityAudioProcessor : public juce::AudioProcessor,
-                              private juce::AsyncUpdater
+                              private juce::Timer
 {
 public:
     ClarityAudioProcessor();
@@ -121,7 +121,7 @@ public:
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     const ParameterPointers pointers;         // after apvts: looks the values up in it
-    void handleAsyncUpdate() override;        // LIVE switched: re-prepare on the message thread
+    void timerCallback() override;            // LIVE switched: re-prepare on the message thread
     std::atomic<bool> livePrepared { false };
     // Standard: one STFT (2048 @ 48k). Multi: 4096 below 2 kHz + 1024 above (less pre-echo on
     // highs/transients, finer bass resolution). Latency is constant (the 4096 engine) in both modes.

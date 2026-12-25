@@ -16,6 +16,7 @@ ClarityAudioProcessor::ClarityAudioProcessor()
     for (auto* p : getParameters())
         if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p); rp != nullptr && ! other.contains (rp->getParameterID()))
             levelControls.push_back (apvts.getRawParameterValue (rp->getParameterID()));
+    startTimerHz (20);
 }
 
 bool ClarityAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -67,7 +68,7 @@ void ClarityAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     inGlide.prepare (sampleRate); outGlide.prepare (sampleRate); wetGlide.prepare (sampleRate);
     bypassGlide.prepare (sampleRate); routeGlide.prepare (sampleRate); routeKnown = false; routeWait = 0;
     capture.sampleRate = sampleRate;
-    agRef = agOut = 0.0; agGain = 1.0f; agCount = 0; agFast = 0; levelSeen.clear(); dcX = {}; dcY = {};
+    agRef = agOut = 0.0; agGain = 1.0f; agCount = 0; agFast = 0; levelSeen.clear(); levelSeen.reserve (levelControls.size()); dcX = {}; dcY = {};
     setLatencySamples (lat + transLat + chain.getLatencySamples() + stereoLat + guardLat);
 }
 
@@ -185,10 +186,12 @@ clarity::ShaperParams ClarityAudioProcessor::currentShaper() const
     return s;
 }
 
-void ClarityAudioProcessor::handleAsyncUpdate()
+// LIVE changes the latency, so everything is prepared again. This thread looks for it: a message sent by the audio thread
+// would be a system call. Until then the old mode keeps running.
+void ClarityAudioProcessor::timerCallback()
 {
     const double sr = getSampleRate();
-    if (sr <= 0.0) return;
+    if (sr <= 0.0 || (apvts.getRawParameterValue (ParamID::liveMode)->load() > 0.5f) == livePrepared.load()) return;
     suspendProcessing (true);                      // waits for the running block, then blocks the audio callback
     prepareToPlay (sr, getBlockSize());
     suspendProcessing (false);
@@ -197,8 +200,6 @@ void ClarityAudioProcessor::handleAsyncUpdate()
 void ClarityAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals noDenormals;
-    if ((apvts.getRawParameterValue (ParamID::liveMode)->load() > 0.5f) != livePrepared.load())
-        triggerAsyncUpdate();                      // keeps running in the old mode until re-prepared
     const int nch = std::min (buffer.getNumChannels(), preparedChannels);
     for (int c = getTotalNumInputChannels(); c < buffer.getNumChannels(); ++c)
         buffer.clear (c, 0, buffer.getNumSamples());
