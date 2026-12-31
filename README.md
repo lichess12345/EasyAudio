@@ -121,6 +121,15 @@ cmake --build build-test -j4
 ./build-test/ClaritySnapshot_artefacts/Release/ClaritySnapshot out.png 0 tabAnalyzer   # UI screenshot
 ./build-test/ClarityTransientTest   # loudness (BS.1770), true peak, de-click, transient shaper
 ```
+
+### Command line (optional)
+```bash
+cmake -B build-cli -DCMAKE_BUILD_TYPE=Release -DEASYAUDIO_CLI=ON
+cmake --build build-cli --config Release --target EasyAudioCli
+./build-cli/EasyAudioCli_artefacts/Release/easyaudio-cli --preset "AI Vocal Shimmer" input.flac output.wav
+```
+`easyaudio-cli` runs the same processing as the plugin over a sound file (WAV, AIFF, FLAC or Ogg Vorbis, mono or stereo), without a window, a plugin host or a sound card. It writes a WAV of the same length and sample rate, with the processing delay removed so the result stays in time with the input. `--preset NAME|N` starts from a preset, `--set ID=VALUE` (repeatable) sets single parameters by the IDs in [docs/PARAMETERS.md](docs/PARAMETERS.md), `--bits 16|24|32` chooses the output format (32 = float), and `--list-presets` / `--list-params` list what is available. It is not built unless `-DEASYAUDIO_CLI=ON` is given.
+
 Headless Linux builds may need stub X11 extension headers (`-DCMAKE_CXX_FLAGS=-I/path/to/stubs`); ALSA/JACK/curl are disabled in CMake.
 
 ## Quick start

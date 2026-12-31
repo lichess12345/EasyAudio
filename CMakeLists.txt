@@ -143,3 +143,17 @@ if(CLARITY_BUILD_TESTS)
     target_link_libraries(ClaritySnapshot PRIVATE juce::juce_audio_utils juce::juce_dsp
         PUBLIC juce::juce_recommended_config_flags)
 endif()
+
+# easyaudio-cli: the same processing over a sound file, from the command line
+option(EASYAUDIO_CLI "Build the command line program" OFF)
+if(EASYAUDIO_CLI)
+    juce_add_console_app(EasyAudioCli PRODUCT_NAME "easyaudio-cli")
+    set_target_properties(EasyAudioCli PROPERTIES OUTPUT_NAME "easyaudio-cli")
+    target_sources(EasyAudioCli PRIVATE Source/SpectralEngine.cpp Source/Enhancer.cpp Source/MotionStage.cpp Source/Crossover.cpp Source/Shaper.cpp Source/mmc/GainComputer.cpp Source/mmc/Detector.cpp Source/mmc/CompressorModels.cpp Source/StereoTools.cpp Source/AmbienceSide.cpp Source/CharacterChain.cpp Source/Analyzer.cpp Source/Loudness.cpp Source/TruePeakGuard.cpp Source/TransientStage.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp Cli/Main.cpp)
+    target_include_directories(EasyAudioCli PRIVATE Source)
+    target_compile_definitions(EasyAudioCli PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_ALSA=0 JUCE_JACK=0
+        JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0 JUCE_USE_XSHM=0
+        JucePlugin_VersionString="${PROJECT_VERSION}" JucePlugin_Name="EasyAudio" JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(EasyAudioCli PRIVATE juce::juce_audio_utils juce::juce_dsp
+        PUBLIC juce::juce_recommended_config_flags)
+endif()
