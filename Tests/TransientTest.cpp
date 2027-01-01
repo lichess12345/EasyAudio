@@ -104,7 +104,7 @@ int main()
                 L[(size_t) (s0 + i)] += (float) (0.15 * std::sin (2 * pi * 6000 * i / sr) * std::sin (pi * i / 48.0));
         }
         // 40 ms hi-hat burst (should be left alone)
-        const int hh = 96000 + 2000;
+        const int hh = 88000 + 2000;
         for (int i = 0; i < 1920; ++i) L[(size_t) (hh + i)] += 0.08f * nd (rng) * (float) std::exp (-i / 900.0);
         auto L0 = L, R0 = R;
         TransientParams p; p.declickOn = true; p.declickAmount = 1.0f; p.declickSens = 0.5f;
